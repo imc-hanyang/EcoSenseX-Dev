@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "355790027952",
+    "project_id": "datacollectorapp-d01b3",
+    "storage_bucket": "datacollectorapp-d01b3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:355790027952:android:3ea399f02af086c728cf75",
+        "android_client_info": {
+          "package_name": "com.example.healthdatacollector"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "355790027952-qus7jt28pgq4fcm2fcdk6u73mb3b3ked.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.healthdatacollector",
+            "certificate_hash": "38b73003d6eeb78e416485ca3d6c0c93920360f4"
+          }
+        },
+        {
+          "client_id": "355790027952-r1769a8vk493geh45qveunrhkqrs67ka.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3Wd8fO6_jBfluWYR9Zs8pBeGArCYHfKk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "355790027952-r1769a8vk493geh45qveunrhkqrs67ka.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
