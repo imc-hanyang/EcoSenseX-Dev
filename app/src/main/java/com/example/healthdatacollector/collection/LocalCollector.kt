@@ -16,6 +16,7 @@ import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import com.example.healthdatacollector.export.FirestoreSync
 
 data class StreamRow(val id: String, val title: String, val available: Boolean,
                      val enabled: Boolean = false, val status: String = "Off", val reading: String = "No reading yet",
@@ -38,6 +39,8 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     private val clockAnchor = JSONObject().put("elapsedNanos", SystemClock.elapsedRealtimeNanos())
         .put("utcMillis", System.currentTimeMillis())
     private var closed = false
+
+    val cloud = FirestoreSync(context)
     var rows by mutableStateOf(listOf(
         StreamRow("steps", "Steps", sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null),
         StreamRow("location", "Location", locations.allProviders.any { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }),
@@ -54,6 +57,7 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     init {
         executor.execute {
             try {
+                cloud.recoverClosedFiles()
                 val logs = directory.listFiles()?.filter { it.extension == "jsonl" }.orEmpty()
                 val size = logs.sumOf { it.length() }
                 var total = 0L
@@ -65,7 +69,7 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
                     } catch (_: Exception) { }
                 } }
                 main.post { bytes = size; count = total; lastSaved = latest; ready = true
-                    notice = "Local test only. No cloud uploads." }
+                    notice = "Local storage ready. Background collection requires consent and Start." }
             } catch (_: Exception) { main.post { notice = "Cannot read local storage. Collection is disabled." } }
         }
     }
@@ -91,10 +95,18 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     }
     fun start() {
         if (!ready || closed || running || rows.none { it.enabled }) return
-        session = UUID.randomUUID().toString(); stepBaseline = null; lastStepCounter = null
+        session = UUID.randomUUID().toString()
+        try {
+            cloud.registerSession(session)
+        } catch (e: Exception) {
+            notice = "Cannot bind session to account. Sign in again or check local storage."
+            return
+        }
+        stepBaseline = null
+        lastStepCounter = null
         lastAccepted.clear(); running = true
         rows.filter { it.enabled }.forEach { startStream(it.id) }
-        notice = "Recording locally while this screen is active."
+        notice = "Recording in foreground service. Use Stop to end collection."
     }
     fun stop(message: String = "Stopped. Saved observations remain on this device.") {
         if (closed) return
@@ -102,6 +114,40 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
         sensors.unregisterListener(this); locations.removeUpdates(this)
         rows = rows.map { if (it.enabled) it.copy(status = "Stopped") else it }
         notice = message
+        val stoppedSession = session
+        if (stoppedSession.isNotEmpty()) {
+            try {
+                executor.execute { cloud.sealSession(stoppedSession) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                notice = "Could not seal session. Local data retained; do not upload yet."
+            }
+        }
+    }
+
+    fun rotateForBackground() {
+        if (closed || !running) return
+        val previousSession = session
+        val nextSession = UUID.randomUUID().toString()
+        try {
+            cloud.registerSession(nextSession)
+            // Sensor callbacks and this method run on main, so queued records already
+            // captured their previous session before the serial sealing operation.
+            session = nextSession
+            executor.execute { cloud.sealSession(previousSession) }
+        } catch (e: Exception) {
+            stop("Could not rotate local chunk. Collection stopped; saved data retained.")
+        }
+    }
+
+    fun uploadSavedData() {
+        if (closed || running || cloud.busy) return
+        try {
+            executor.execute {
+                main.post { cloud.uploadCompleted() }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            notice = "Recorder queue unavailable. Try again after writes finish."
+        }
     }
     @Suppress("MissingPermission")
     private fun startStream(id: String) {
@@ -177,8 +223,8 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
             .put("sessionId", activeSession).put("clockContextId", runId).put("clockAnchor", clockAnchor)
             .put("stream", id).put("eventTimeUtcMillis", eventUtc).put("receivedTimeUtcMillis", received)
             .put("monotonicTimeNanos", monotonic).put("source", source).put("values", values)
-            .put("units", unit).put("quality", quality).put("policyVersion", "foreground-test-v1")
-            .put("consentVersion", "local-test-disclosure-v1")
+            .put("units", unit).put("quality", quality).put("policyVersion", "background-phone-v2")
+            .put("consentVersion", "background-phone-collection-v2")
         try {
             executor.execute {
                 try {
