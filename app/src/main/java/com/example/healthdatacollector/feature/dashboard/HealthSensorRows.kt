@@ -48,8 +48,8 @@ fun HealthSensorRows(uid:String) {
         while(resumed) {
             try {
                 val client=HealthImporter.client(context)
-                val grants=client?.permissionController?.getGrantedPermissions() ?: emptySet()
                 val snapshot=withContext(Dispatchers.IO) {
+                    val grants=client?.permissionController?.getGrantedPermissions() ?: emptySet()
                     HealthStore(context.applicationContext).use { store ->
                         val consent=store.enabled(uid)
                         val selected=store.selected(uid)
@@ -73,11 +73,10 @@ fun HealthSensorRows(uid:String) {
                 rows=snapshot.first;overall=snapshot.second;error=null
             } catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(e:Exception){error="Cannot refresh health rows: ${e.javaClass.simpleName}"}
-            delay(5_000L)
+            delay(10_000L)
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        HorizontalDivider()
         Text("Samsung Health records",style=MaterialTheme.typography.titleMedium)
         Text("Latest imported values; measurement timestamps are UTC. Phone steps and Samsung Health steps are separate sources—do not add them together.",style=MaterialTheme.typography.bodySmall)
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}

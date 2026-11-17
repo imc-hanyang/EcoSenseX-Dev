@@ -1,0 +1,68 @@
+{
+  "version": "1.0.0",
+  "status": "DRAFT - values to confirm with the study team",
+  "data_floors": {
+    "location": {
+      "max_interval_min": 15
+    },
+    "light": {
+      "max_interval_min": 15
+    },
+    "battery": {
+      "max_interval_min": 15
+    }
+  },
+  "budgets": {
+    "participant_requests": {
+      "max_per_day": 3,
+      "min_gap_hours": 2,
+      "allowed_hours": [
+        9,
+        21
+      ],
+      "only_when_phone_in_use": true
+    },
+    "mobile_data_mb_per_day": 20,
+    "agent_battery_pct_per_day": 2,
+    "heat_defer_heavy_work_above_c": 40,
+    "offline_buffer_mb": 200
+  },
+  "consent": {
+    "agent_may": [
+      "restart_sensing",
+      "lower_sampling (never below floor)",
+      "restore_sampling",
+      "defer_uploads",
+      "flush_uploads",
+      "buffer_locally",
+      "reduce_gps_rate"
+    ],
+    "participant_must_approve": [
+      "request_battery_exemption",
+      "request_permission",
+      "request_location_on"
+    ],
+    "never": [
+      "change system settings",
+      "grant permissions",
+      "use evasion (diehard) techniques",
+      "read sensor values (timestamps only)"
+    ]
+  },
+  "verification_window_min": 15,
+  "server_outreach_after_silence_hours": 24,
+  "utility": {
+    "value_per_hour_of_data": 1.0,
+    "prices": {
+      "battery_pct": 1.0,
+      "mobile_data_mb": 0.05,
+      "heat": 1.0,
+      "participant_request": 2.0
+    }
+  },
+  "exploration": {
+    "holdback_probability": 0.1,
+    "only_when_uncertain": true,
+    "never_when_floor_at_risk": true
+  }
+}

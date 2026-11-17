@@ -1,270 +1,216 @@
 # Android Health Data Collection — Architecture and Current Status
 
-Updated: 2026-11-14
-Status: Development prototype with working collection reported by the user and Google authentication verified by the user. This is not a claim that every proposed subsystem is implemented or production-qualified.
+Updated: 2026-11-17
+Status: Development prototype. Phone collection with ten streams, background recording, Google sign-in, Health Connect import, direct Wear OS heart rate and Firestore export are implemented; the user built and ran the app on 2026-11-17 after the device-context collectors were added. The AgentSense agent and default-on streams were added afterwards and have **not yet been built or run**. Nothing here is qualified for participant deployment.
 
 ## 1. Purpose
 
-Build a minimal native Android application for consent-based phone sensor and available health-record collection. Persist locally first, operate independently of network connectivity, and add authenticated, owner-scoped Firebase export without coupling it to acquisition.
+A native Android app for consent-based passive sensing in longitudinal studies: phone sensors and device context, Samsung Health records via Health Connect, and heart rate from a paired Wear OS watch. Data is persisted locally first, exported to Firebase under the participant's identity, and an on-device agent (AgentSense) works to keep data flowing without breaching the study contract.
 
-## 2. Evidence-based implementation status
+## 2. Implementation status
 
-| Area | Current evidence | Remaining uncertainty/work |
+| Area | Status | Remaining work |
 |---|---|---|
-| Native UI | Kotlin/Compose Material 3 prototype provided; user tested app | Latest source not audited |
-| Local collection | User reported the collection implementation works | Exact final collectors, persistence implementation, rates, and validation coverage unverified |
-| Background recording | User requested continuation after closing dashboard; foreground-service design agreed | No updated service source or specific background acceptance results available |
-| Health Connect | Integration requested for Galaxy Watch users | Exact adapters, permissions, and successful imports not independently confirmed |
-| Google authentication | User confirmed sign-in works after adding SHA-1 | Dashboard routing and restored-session behavior need confirmation |
-| Developer authentication | Original email/password dialog was a stub | Backend login and claim authorization not verified |
-| Firebase setup | User reported configuration complete; runtime sign-in now works | Final Gradle/configuration files not audited |
-| Cloud uploads and rules | Design agreed | Not yet verified implemented or deployed |
+| Compose UI | Dashboard rebuilt 2026-11-17: grouped stream cards, status card, consent, storage, export, health, watch and agent cards | Built before the agent card; rebuild needed |
+| Phone collection | 10 streams (§6). Built and run by the user | Field test of timing, battery and lifecycle cases |
+| Default-on streams | Implemented: available streams switch on after consent; per-account opt-out | Not yet built |
+| Background recording | Foreground service (health + location types), 5 s tick, wake lock renewal | Lifecycle matrix (§15) |
+| Google authentication + enrollment | Working (see AUTHENTICATION.md) | Developer login is still a UI stub |
+| Health Connect import | Heart rate, steps, sleep, exercise from Samsung Health; change tokens; separate consent | Background read support varies by device |
+| Direct watch heart rate | `:wear` module: live (MeasureClient) and passive (PassiveMonitoringClient) | Other passive data types not yet added |
+| Export | Firestore batch documents with acknowledgements and pruning | Rules review; Storage-based batches not used |
+| AgentSense agent | Implemented 2026-11-17 (§13), default mode FULL | Not yet built; contract is DRAFT |
+| Unit tests | Predictor (18 published cases) and feature builder | Not yet run |
 
-Do not use this document to infer that requested features were completed. The latest working source is the authority for implementation details.
+The latest source is the authority. This document describes it as of the date above.
 
 ## 3. Core constraints
 
-- Continuous recording is best effort, not an uninterrupted 24/7 guarantee.
-- Pressing Home, closing an activity, swiping Recents, force-stopping, rebooting, and an OS process kill are different lifecycle events.
-- A paired watch or granted permission does not guarantee observations exist.
-- Health Connect imports records; it is not a universal live wearable sensor feed.
-- Collection consent, platform permissions, source capability, stream selection, authentication, and upload consent are separate states.
+- Continuous recording is best effort, not a 24/7 guarantee. Home, screen lock, Recents swipe, force-stop, reboot and OS process death are different events.
+- A granted permission or paired watch does not guarantee observations exist. No callback means "waiting", never a synthetic zero.
+- Health Connect imports records; it is not a live sensor feed.
+- Collection consent, export consent, health import/export consent, platform permissions, stream selection and agent mode are separate states.
 - No network request is required to persist a measurement.
-- AI or remote policy cannot expand consent or bypass user stop controls.
+- The agent and any remote policy cannot expand consent or override the participant's Stop, stream opt-outs or "Sync now".
 
-## 4. Target architecture
-
-```text
-Compose dashboard -> ViewModel / application use cases
-                       -> validated collection coordinator
-                            -> foreground recording service
-                                 -> phone sensors / location
-                                 -> local observation repository
-                       -> Health Connect synchronization
-                            -> local observation repository
-
-Local repository -> sealed batch builder -> persistent owner-scoped queue
-                 -> WorkManager upload worker -> Cloud Storage objects
-                                              -> Firestore manifests
-
-Firebase Authentication -> identity / role state -> ownership and authorization
-```
-
-UI observes persisted/runtime state; composables do not own recording lifetime. Export reads persisted observations and does not perform sensor acquisition. Health imports and phone streams have distinct scheduling and freshness semantics.
-
-## 5. Technology and logical modules
-
-Target stack: Kotlin, Compose Material 3, Firebase Authentication, Room metadata/checkpoints/queue, app-private append-only segments for motion, SensorManager, Fused Location Provider where integrated, Health Connect, appropriate foreground service, WorkManager, Firestore metadata, and Firebase Storage compressed batches.
+## 4. Runtime architecture
 
 ```text
-core/model/
-core/database/
-core/security/
-core/firebase/
-feature/auth/
-feature/consent/
-feature/dashboard/
-feature/developer/
-collection/coordinator/
-collection/service/
-collection/sensors/
-collection/location/
-collection/healthconnect/
-collection/policy/
-export/batching/
-export/policy/
-export/upload/
-agent/api/
+MainActivity (auth, enrollment, routing)
+  └─ DashboardScreen ── consent, stream switches (default-on), Start/Stop, cards
+        │
+        ▼
+CollectionService (foreground, 5 s tick) ──► LocalCollector (single writer)
+        │                                     ├─ SensorManager: steps, accelerometer, gyroscope
+        │                                     ├─ LocationManager: location
+        │                                     ├─ ActivitySource: Play services activity recognition
+        │                                     └─ DeviceStateSources: battery, screen, network, light, app visibility
+        │                                              │
+        │                       persist() ─► collection/{session}.jsonl (append, fsync)
+        │                                  └─► observer hook (stream id; values for battery/screen/network only)
+        │                                              │
+        └─ AgentRuntime ──► SensingAgent (15-min windows, predictor, rules, contract, learning)
+                               ├─ actions → LocalCollector / UploadGate / participant notifications
+                               └─ decision records → persisted as stream "agent"
+
+Session sealed ─► SyncJobs / UploadWorker (WorkManager) ─► Firestore participants/{pid}/batches/{id}
+HealthImporter / HealthJobs ─► samsung-health-import.sqlite ─► participants/{pid}/healthRecords/{key}
+:wear app ─► Wearable MessageClient ─► PhoneWatchService ─► direct-watch.sqlite ─► participants/{pid}/batches/watch_{id}
 ```
 
-These are logical boundaries, not proof that separate modules exist.
+UI observes runtime and persisted state; composables never own recording lifetime. Export reads persisted data only.
 
-## 6. Minimal dashboard contract
+## 5. Packages (`:app`)
 
-Keep neutral surfaces, one primary accent, generous spacing, simple stream rows and compact storage status. No fabricated sensor values or decorative live charts.
+| Package | Responsibility |
+|---|---|
+| `feature/auth` | Google sign-in (Credential Manager → Firebase Auth), participant enrollment transaction, developer-login stub |
+| `feature/dashboard` | Dashboard, stream rows, storage, export, Health Connect, watch and AgentSense cards, permissions screen |
+| `background` | `CollectionService`, `CollectionRuntime` (singleton collector), `SessionGate` (bound uid/pid/epoch), `SyncJobs` + `UploadWorker` |
+| `collection` | `LocalCollector` (stream registry, single writer, sampling policy), `DeviceStateSources`, `ActivitySource` |
+| `export` | `FirestoreSync`: session ownership markers, sealing, batch drain, export adapter registry |
+| `health` | Health Connect import (`HealthImporter`), SQLite queue (`HealthStore`), import/export workers |
+| `watch` | Phone side of direct watch heart rate: message service, SQLite queue, export worker |
+| `agent` | AgentSense: package parsing and predictor, windows and features, state, decision loop, Android runtime |
+| `settings` | `ConsentPreferences`: per-account collection/export consent and stream opt-outs |
 
-Show:
-- Explicit Start and Stop controls.
-- Per-stream requested enablement and observed runtime status separately.
-- Latest locally persisted observation, units, original measurement time and freshness.
-- Waiting, permission required, unavailable, interrupted, stale, recording, stopped, and error states distinctly.
-- Local record count, byte usage and latest successful write.
-- Health source and latest successful import time.
-- Cloud upload opt-in, pending batches and last successful upload once implemented.
+Directory layout and build configuration: PROJECT_CONFIGURATION.md.
 
-Turning a stream off stops new acquisition, not deletion of existing records. Already accepted queued observations may finish persisting; make stop semantics explicit. No source callback means waiting, never a synthetic zero.
+## 6. Phone streams
 
-## 7. Phone acquisition and background lifecycle
+| Stream | Source | Rate | Permission | Values recorded |
+|---|---|---|---|---|
+| steps | Step counter | On change | Physical activity | Raw counter, steps since baseline, reset flag |
+| location | Network/GPS providers | 5 s (60 s when reduced) | Location | Latitude, longitude, accuracy |
+| accelerometer | SensorManager | ≤ 5 saved/s (1/s when reduced) | — | x, y, z |
+| gyroscope | SensorManager | ≤ 5 saved/s (1/s when reduced) | — | x, y, z |
+| activity | Play services activity recognition | ~60 s | Physical activity | Most probable activity, confidence, candidates, `stationary` |
+| light | Light sensor | ≥ 1/min, or on ≥ 10 lx change | — | Illuminance (lx) |
+| battery | Battery/power broadcasts + 2 min heartbeat | Event + heartbeat | — | Level, charging, plug type, battery saver, temperature |
+| screen | Screen on/off, user present + heartbeat | Event + heartbeat | — | Screen on, keyguard locked, in use |
+| network | Default network callback + heartbeat | Event + heartbeat | — | Transport, wifi/mobile/offline, validated, metered |
+| app_visibility | UsageStatsManager events | Polled every 60 s | Usage access (Settings) | Salted SHA-256 of foreground package, app category, collector-app flag |
 
-Phone streams: step counter, location, accelerometer, gyroscope where supported.
+- **Default-on with opt-out.** After collection consent, every available stream is switched on; missing runtime permissions are requested together once per dashboard visit. A stream the participant switches off is stored per account (`ConsentPreferences.streamOptOut`) and stays off. Usage access must be granted in Settings, so that row waits for the participant.
+- **Two sampling paths for device state.** Event callbacks capture transitions; the heartbeat takes a direct read so every 15-minute window holds at least one sample even when Doze defers broadcasts.
+- **App visibility is pseudonymised** with a per-install salt; raw package names require `RECORD_RAW_PACKAGE_NAMES = true` and protocol approval.
+- **Consent version** `background-phone-collection-v3` (new categories invalidated v2). The consent text now states streams are on by default; the version was not bumped for that wording change.
+- Recording starts only from the visible app (Start); it is never started automatically.
 
-- Preserve units, sensor/source identity, actual event timestamps and accuracy metadata.
-- Step counter values require baseline/reset handling; do not label raw cumulative counters as today's steps.
-- Approximate location must work when supported; preserve actual accuracy.
-- Requested sampling intervals are not guarantees. Record observed timing and any deliberate decimation.
-- Use a user-started foreground service with an ongoing notification and Stop action for continuous phone collection.
-- Start from the visible app after required consent and permissions. Declare service types and permissions for the actual selected target SDK and workload.
-- Do not stop service-owned recording merely because a composable is disposed or the dashboard pauses.
-- Do not rely on WorkManager for continuous sensor acquisition.
-- Persist collection intent independently of actual running state.
-- Treat restart/reboot handling as platform constrained. Never promise recovery after force-stop.
-- Record interruptions, permission changes, queue overflow and source failures.
+## 7. Local persistence (app-private, no-backup storage)
 
-Validate Home, screen lock, Recents dismissal, process termination, task-manager stop, force-stop and reboot separately on supported devices. No specific background behavior is considered verified just because foreground values display.
+| Path | Content |
+|---|---|
+| `collection/{sessionId}.jsonl` | Observations, one JSON object per line, appended and fsynced |
+| `cloud-state/{sid}.owner.json`, `.sealed`, `{chunk}.ack` | Session ownership, seal markers, per-chunk server acknowledgements |
+| `consent-settings/{sha256(project:uid)}.json` | Collection/export consent and versions, stream opt-outs |
+| `background-active-session.json` | Bound uid/pid/epoch (`SessionGate`) |
+| `samsung-health-import.sqlite` | Health records queue, change tokens, previews |
+| `direct-watch.sqlite` | Watch links, batches, status |
+| `agentsense/state.json`, `agentsense/upload-gate.txt` | Agent learning/budget state; upload deferral |
+| `app-visibility-salt.bin` | Pseudonymisation salt |
 
-## 8. Health Connect and Galaxy Watch
+Observation envelope (`schemaVersion` 1): `observationId`, `sessionId`, `clockContextId`, `clockAnchor`, `stream`, `eventTimeUtcMillis`, `receivedTimeUtcMillis`, `savedTimeUtcMillis`, `monotonicTimeNanos`, `source`, `values`, `units`, `quality`, `policyVersion` (`background-phone-v3`), `consentVersion`. Ownership is bound per session by the owner marker, not per observation.
 
-Primary integration:
+- Sessions rotate every 60 s while recording; each rotation registers a new owner marker and seals the previous session.
+- Storage cap 50 MiB: the writer keeps a running total (rescan every 500 writes or above 80 % of the cap) and stops collection safely at the cap.
+- Turning a stream off stops acquisition; it never deletes saved data.
+
+## 8. Identity and ownership
+
+See AUTHENTICATION.md.
+
+- Firebase UID owns cloud resources; the participant ID (`pid`, zero-padded counter) comes from an enrollment transaction (`participantEnrollments/{uid}`, `enrollmentCounters/participants`, `participants/{pid}`).
+- `SessionGate` binds uid, pid and an epoch; workers carry them and re-check before every transfer.
+- Logout or account change stops collection, cancels workers, clears enrollment and switches streams off (not recorded as opt-outs).
+
+## 9. Export
 
 ```text
-Galaxy Watch -> Samsung Health on phone -> Health Connect -> local app storage
+Seal session → UploadWorker (WorkManager, network required)
+  → read JSONL → adapter per stream → chunks ≤ 100 samples / 128 KB
+  → Firestore participants/{pid}/batches/{sid}_{chunk} → .ack file
+  → after every chunk is acknowledged: delete source, markers and acks (auto-managed sessions only)
 ```
 
-Samsung/source synchronization can delay records. Pairing a watch does not expose every raw sensor to the phone app, and Health Connect reads do not actively trigger all watch measurements. Direct live watch acquisition, if required, is a separate Wear OS companion/integration project.
+- **Adapter registry** (`FirestoreSync.ADAPTERS`): every stream the collector can persist must have an entry, including `agent` → `agent_decision`. A missing adapter is a permanent failure that blocks export.
+- Up to 8 batches per worker run; permanent errors (permission denied, invalid argument, unauthenticated, malformed data) block export until "Sync now".
+- `UploadGate`: an AgentSense deferral makes `SyncJobs.request` and `UploadWorker` skip; "Sync now" clears it.
+- Health records and watch batches export through their own workers and require their own consents plus general export consent.
+- Cloud Storage was in the original design; the implementation stores batches as Firestore documents.
 
-Use an explicit registry of approved record adapters. Candidate categories include steps, exercise/activity, heart rate, sleep, oxygen saturation, respiratory rate and skin temperature, but implement/request only supported categories justified by the study and available SDK.
-
-Per category distinguish:
-1. Health Connect provider SDK availability.
-2. Required platform feature support, when applicable.
-3. Read permission.
-4. Whether records exist within an explicitly defined lookback period.
-5. Record origin, measurement time and freshness.
-
-No records in a period does not establish hardware absence. Do not label historical imports live. Preserve temperature semantics; skin temperature is not core body temperature.
-
-Implement incremental synchronization with persisted change tokens/checkpoints where supported, pagination, deduplication using source record identity/version, updates/deletions, and expired-token recovery. Preserve source intervals and avoid summing overlapping phone/watch steps.
-
-Use background reads only when feature support and separate permission allow them. Otherwise expose that foreground synchronization is required. Periodic work is inexact, not a real-time schedule; feature support, history-access limits and background permission must be validated against the actual SDK.
-
-## 9. Local persistence
-
-Target: Room for configuration, consent, sessions, source checkpoints, events, manifests and upload queue; app-private segment files for high-volume observations. Low-volume records may use Room after performance testing.
-
-The initially generated development slice used synced JSONL files, a bounded executor, a 50 MB stop limit and motion decimation to at most 5 saved observations/second/stream. These are historical prototype defaults, not confirmed final settings or validated research policy. That slice lacked production encryption and authenticated ownership.
-
-Minimum target observation fields:
-
-```json
-{
-  "schemaVersion": 1,
-  "observationId": "stable-id",
-  "ownerUid": "firebase-uid-or-explicitly-unowned-test-state",
-  "participantId": "pseudonymous-study-id",
-  "deviceId": "installation-id",
-  "sessionId": "session-id",
-  "stream": "accelerometer",
-  "eventTimeUtc": "original-measurement-time",
-  "receivedTimeUtc": "ingestion-time",
-  "persistedTimeUtc": "local-write-time",
-  "monotonicTimeNanos": 0,
-  "clockContextId": "boot-or-clock-mapping-id",
-  "source": {"type": "phone_sensor", "identifier": "source-id"},
-  "values": {"x": 0.0, "y": 0.0, "z": 0.0},
-  "units": "m/s2",
-  "quality": {},
-  "policyVersion": "policy-id",
-  "consentVersion": "consent-id"
-}
-```
-
-This is a target envelope, not necessarily the current on-disk schema. Design explicit migrations. Health records additionally need original record IDs/origin/version and start/end intervals. Monotonic times need clock/boot mapping. Persist stable IDs before export.
-
-Define hard storage limits, backpressure, partial-write recovery, segment sealing, retention, deletion and database/file reconciliation. Never silently discard observations or claim crash-proof persistence without tests.
-
-## 10. Identity and ownership
-
-See AUTHENTICATION.md for current Google setup and known resolved failures.
-
-- Firebase UID owns cloud resources; a research pseudonym is separate and not proof of anonymization.
-- New sessions/batches bind to an owner at creation, never by whichever user happens to upload.
-- Historical local-test files remain unowned and upload-ineligible until a reviewed, explicit migration decision.
-- Logout must coordinate collection, workers and owner isolation.
-- Developer roles are trusted-backend custom claims, not editable profile fields.
-- Session restoration must not silently expand collection/upload consent.
-
-## 11. Firebase organization and security boundary
-
-Proposed Firestore paths:
+## 10. Health Connect and Samsung Health
 
 ```text
-users/{uid}
-users/{uid}/consents/{consentId}
-users/{uid}/devices/{deviceId}
-users/{uid}/policies/{policyId}
-users/{uid}/batches/{batchId}
-users/{uid}/collectionEvents/{eventId}
+Galaxy Watch → Samsung Health (phone) → Health Connect → HealthStore → Firestore healthRecords
 ```
 
-Proposed Storage path:
+- Types: heart rate, steps, sleep sessions, exercise sessions; origin filter `com.sec.android.app.shealth`.
+- First import: 7-day snapshot with the change token taken before the snapshot; then incremental changes, deletions mirrored, token stored after rows are durable; expired token is an error, never a silent reset.
+- Background reads only when the feature is available and its permission granted.
+- These records are delayed by Samsung's own sync and cannot be made live.
 
-```text
-participants/{uid}/{deviceId}/{date}/{batchId}.jsonl.gz
-```
+## 11. Direct Wear OS heart rate (`:wear`)
 
-These are design paths, not verified deployed resources. Firestore holds metadata, not a document per high-frequency observation. Batch manifests need owner, immutable object path, streams, range, count, schema/policy/consent versions, checksum and lifecycle state.
+- Live: `MeasureClient` while the watch activity is visible. Passive: `PassiveMonitoringClient` for `HEART_RATE_BPM`, re-registered after boot.
+- Phone and watch link with a token offered by the phone and accepted on the watch; samples travel over the Wearable Data Layer (`/hdc/watch/v1/*`) and are acknowledged only after the phone's SQLite transaction commits.
+- Separate phone-side consents for receiving, passive data and export.
+- Extension path: more passive data types (steps, calories, distance) on the same transport. Raw sensors (PPG, inter-beat interval, 25 Hz accelerometer) would need the Samsung Health Sensor SDK, which requires Samsung Partner Program approval for distribution.
 
-Rules must deny by default, enforce owner identity, restrict writable fields and allowed transitions, prevent role escalation and restrict object paths/size/content attributes. A client-written manifest is not trusted evidence of server validation. Backend/Admin SDK operations must authorize independently. Test rules before enabling participant uploads. Keep development and production projects separate.
+## 12. Dashboard contract
 
-Cloud Storage requires the Blaze billing plan under current Firebase requirements. Confirm budget, region, retention and governance before enabling real uploads. No actual billing/project provisioning is claimed here.
+Neutral surfaces, one accent, no fabricated values. Shows recording state and reporting count, collection consent, Start/Stop, grouped stream cards (Phone sensors, Device context) with per-stream status coloured by severity and the last saved reading, the AgentSense card, local storage against the cap, export, Samsung Health records and direct watch heart rate.
 
-## 12. Local-first upload pipeline — next implementation milestone
+## 13. AgentSense agent
 
-```text
-Persist -> seal immutable batch -> durable manifest/queue entry
-        -> upload Storage object -> reconcile Firestore metadata
-        -> defined verification -> explicit retention decision
-```
+**Package.** `assets/agentsense/{predictor,rules_pack,contract}.json` v1.0.0, used unchanged. New versions replace the files without code changes. The contract is **DRAFT**.
 
-Requirements:
-- Separate explicit cloud consent and a default-off upload control.
-- Initially support an explicit upload request; automatic thresholds remain undecided.
-- WorkManager constraints/retries with stable batch IDs and bounded batches.
-- Persist owner UID in work/queue state; verify authenticated identity and consent before transfer.
-- Distinguish retryable failures from permanent authorization/configuration problems.
-- Use checksums and idempotent reconciliation; Storage and Firestore are not one transaction.
-- Never mark uploaded/verified merely because work was enqueued.
-- Never delete local data merely because transfer began.
-- Define verification strength explicitly; transferred is not server-validated or downstream-processed.
-- Resume interrupted batches without reassigning ownership or duplicating observations.
+**Lifecycle.** Attached by `CollectionService` after collection starts, ticked every 5 s, detached on stop. It never outlives the foreground service and never revives a killed process. Any agent exception pauses the agent for that run; collection continues.
 
-Suggested queue states:
-PENDING -> BUILDING -> READY -> UPLOADING -> UPLOADED -> VERIFIED -> RETAINED/DELETED,
-with RETRY_WAIT/FAILED and interruption recovery paths.
+**Consent boundary.** The collector passes the agent each observation's stream id; values only for battery, screen and network. Sensor values are never visible to the agent (contract: "timestamps only").
 
-## 13. Privacy, consent and operational safeguards
+**Each 15-minute window** (local clock):
+1. Close the window; backfill windows missed while not running (after a clean Stop they are "off", otherwise silent).
+2. Verify the previous decision (did the target streams report?), update Beta posterior and marginal costs.
+3. Compute the 17 features, gap risk and high-risk flag (threshold 0.005939); match rules.
+4. Derive situations; take candidate actions from the action map; drop those without contract consent, excluded by mode, demoted, redundant or over budget.
+5. Utility `U = p·v·D − Σ price·cost`, with p drawn by Thompson sampling; act if best U > 0; 10 % holdback when the top two are within 0.05 h; data-floor exception takes the most likely fix.
+6. Log the full decision as an `agent` record.
 
-Before participant use, define purpose/version/category consent, upload destinations, retention, withdrawal, deletion, backup policy and local encryption/key management. App-private/no-backup storage is not a complete encryption specification. Do not log credentials or measurement payloads. Minimize identity linkage. Restrict researcher access separately from developer access. Review external AI transfers separately.
+**Modes.** SHADOW (decide and log only), SAFE (agent-consented actions), FULL (also participant requests). Default FULL; switchable on the dashboard; SHADOW undoes active effects.
 
-AI remains an optional future policy proposer. Deterministic validation must bound rates/resources, supported sources, permission, consent, freshness and rollback. User Stop always wins.
+**Actions.** `restart_sensing`, `lower_sampling` / `restore_sampling`, `reduce_gps_rate`, `defer_uploads` (≤ 6 h; cleared on charging, expiry or reconnection), `flush_uploads`, `buffer_locally` (no-op, local-first already). Participant requests — battery optimization, location on, missing permission — are optional notifications that only open the relevant Settings page, delivered through the attention gate: 09:00–21:00, phone in use, ≤ 3 per day, ≥ 2 h apart, queued up to 2 h.
 
-## 14. Validation and delivery priorities
+**Known package issues, handled in code.**
+- `stationary` needs activity values, which the contract forbids, so `reduce_gps_rate` is never proposed.
+- `run_heavy_jobs`, `defer_heavy_jobs` and `defer_uploads_until_wifi` are in the action map but not in the contract; they are dropped.
+- With the DRAFT prices, participant requests (price 2.0) never win on utility and only occur through the data-floor exception; `flush_uploads` fires every window while charging on Wi-Fi.
 
-Immediate next work:
-1. Confirm post-login routing and restored sessions in current source.
-2. Bind new sessions to identity and define legacy-test-data handling.
-3. Implement/test owner-only Firebase rules.
-4. Add upload consent, immutable batch builder and durable queue.
-5. Add Storage upload/Firestore reconciliation with retries and retention safeguards.
+Design choices where the spec is silent are recorded in the project note `agentsense-integration.md`.
 
-In parallel, audit the user-tested background and Health Connect implementations rather than assuming their existence.
+## 14. Privacy and safeguards
 
-Required device tests: extended screen-off collection, battery/thermal impact, actual sample timing, offline persistence, queue overflow, disk pressure/partial files, permission revocation, sensor absence, health-source absence, delayed/edited/deleted health records, overlapping steps, clock changes, lifecycle interruptions, logout/account switching, upload retries and rules authorization.
+Before participant use: approved purpose/version/category consent, upload destinations, retention, withdrawal and deletion, backup policy, local encryption and key management (none beyond app-private storage today), researcher vs developer access, and IRB review of the agent's participant requests. Do not log credentials or measurement payloads. User Stop, opt-outs and "Sync now" always win over the agent.
 
-Establish measurable coverage and interruption thresholds. A working sign-in or visible reading does not qualify the entire system for research deployment.
+## 15. Open decisions and validation
+
+| Item | Detail |
+|---|---|
+| Contract | Confirm the DRAFT contract; resolve `stationary`, unauthorised actions, "remaining gap time" and holdback margin |
+| Threshold | Recalibrate 0.005939 on this app's windows (start in SHADOW) |
+| Session rotation | 60 s rotation creates ~1,440 sessions and batches per device per day; 15 min would match the agent window |
+| Foreground service type | `health` is declared even for selections with only device-context streams |
+| Consent wording | Default-on text changed without a consent-version bump |
+| Developer login | UI stub only |
+| Firebase rules | Owner-only rules for batches, healthRecords and enrollment need review and tests |
+
+Device tests still required: extended screen-off collection, battery and thermal cost, actual sample timing, offline persistence, storage cap, permission revocation, sensor and source absence, delayed/edited/deleted health records, clock changes, Home / lock / Recents / process death / force-stop / reboot, logout and account switching, upload retries and blocking, rules authorisation, and the agent's decisions and participant requests in each mode.
 
 ## References
 
-- AUTHENTICATION.md — current authentication status and troubleshooting.
+- AUTHENTICATION.md, PROJECT_CONFIGURATION.md
 - https://developer.android.com/develop/background-work/services/fgs
-- https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
-- https://developer.android.com/develop/background-work/services/fgs/service-types
 - https://developer.android.com/health-and-fitness/health-connect
-- https://developer.android.com/health-and-fitness/health-connect/features/availability
-- https://developer.samsung.com/health/health-connect-faq.html
-- https://firebase.google.com/docs/auth/android/google-signin
+- https://developer.android.com/health-and-fitness/health-services
+- https://developer.samsung.com/health/sensor/faq.html
 - https://firebase.google.com/docs/rules/rules-and-auth
-- https://firebase.google.com/docs/storage/android/upload-files
-- https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024
-
-Status evidence: user reports and development artifacts in the project conversation through 2026-11-14. Latest implementation has not been audited or built by the assistant.

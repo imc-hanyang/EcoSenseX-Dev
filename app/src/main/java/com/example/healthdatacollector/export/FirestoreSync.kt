@@ -1,8 +1,6 @@
 package com.example.healthdatacollector.export
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +13,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class FirestoreSync(private val context: Context) {
@@ -162,9 +159,8 @@ class FirestoreSync(private val context: Context) {
     }
     private fun sample(record: JSONObject): Map<String, Any?> {
         val stream = record.getString("stream")
-        check(stream in setOf("accelerometer", "gyroscope", "steps", "location")) {
-            "No approved export adapter for $stream"
-        }
+        val name = ADAPTERS[stream]
+        checkNotNull(name) { "No approved export adapter for $stream" }
         val values = record.getJSONObject("values")
         val data: Map<String, Any?> = if (stream == "location") {
             buildMap {
@@ -173,12 +169,6 @@ class FirestoreSync(private val context: Context) {
                 if (values.has("accuracyMeters")) put("acc", values.getDouble("accuracyMeters"))
             }
         } else objectMap(values)
-        val name = when (stream) {
-            "accelerometer" -> "accelerometer_raw"
-            "gyroscope" -> "gyroscope_raw"
-            "steps" -> "phone_steps"
-            else -> stream
-        }
         return mapOf(
             "s" to name, "t" to record.getLong("eventTimeUtcMillis"), "d" to data,
             "observationId" to record.getString("observationId"),
@@ -194,6 +184,26 @@ class FirestoreSync(private val context: Context) {
             "consentVersion" to record.getString("consentVersion")
         )
     }
+    private companion object {
+        /**
+         * Export adapter registry. A stream absent here throws, and UploadWorker treats that as a
+         * permanent failure, so every stream LocalCollector can persist must have an entry.
+         */
+        val ADAPTERS = mapOf(
+            "accelerometer" to "accelerometer_raw",
+            "gyroscope" to "gyroscope_raw",
+            "steps" to "phone_steps",
+            "location" to "location",
+            "activity" to "activity_recognition",
+            "light" to "ambient_light",
+            "battery" to "battery_state",
+            "screen" to "screen_state",
+            "network" to "network_state",
+            "app_visibility" to "app_visibility",
+            "agent" to "agent_decision"
+        )
+    }
+
     private fun objectMap(obj: JSONObject): Map<String, Any?> = obj.keys().asSequence()
         .associateWith { key -> jsonValue(obj.get(key)) }
     private fun jsonValue(value: Any?): Any? = when (value) {

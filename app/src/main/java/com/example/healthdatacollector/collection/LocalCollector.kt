@@ -17,6 +17,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import com.example.healthdatacollector.export.FirestoreSync
+import com.example.healthdatacollector.settings.ConsentPreferences
 
 data class StreamRow(val id: String, val title: String, val available: Boolean,
                      val enabled: Boolean = false, val status: String = "Off", val reading: String = "No reading yet",
@@ -31,6 +32,8 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     private val directory = File(context.noBackupFilesDir, "collection").apply { mkdirs() }
     private val types = mapOf("steps" to Sensor.TYPE_STEP_COUNTER,
         "accelerometer" to Sensor.TYPE_ACCELEROMETER, "gyroscope" to Sensor.TYPE_GYROSCOPE)
+    private val STATE_STREAMS = setOf(DeviceStateSources.BATTERY, DeviceStateSources.SCREEN,
+        DeviceStateSources.NETWORK, DeviceStateSources.LIGHT, DeviceStateSources.APP_VISIBILITY)
     private var session = ""
     private var stepBaseline: Float? = null
     private var lastStepCounter: Float? = null
@@ -39,13 +42,33 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     private val clockAnchor = JSONObject().put("elapsedNanos", SystemClock.elapsedRealtimeNanos())
         .put("utcMillis", System.currentTimeMillis())
     private var closed = false
+    /**
+     * AgentSense observation hook, main thread. Receives every saved observation's stream id;
+     * values only for device-state streams (contract: timestamps only for sensor streams).
+     */
+    var observer: ((String, JSONObject?) -> Unit)? = null
+    // Sampling policy set by the agent; never below the contract's data floors.
+    private var motionPeriodUs = MOTION_PERIOD_US
+    private var motionStrideNanos = MOTION_STRIDE_NANOS
+    private var locationIntervalMs = LOCATION_INTERVAL_MS
+    // Writer-thread only: cached total size of the collection directory, -1 when a rescan is due.
+    private var storedBytes = -1L
+    private var writesSinceScan = 0
 
     val cloud = FirestoreSync(context)
+    private val stateSources = DeviceStateSources(context, main) { acceptStateSample(it) }
+    private val activitySource = ActivitySource(context)
     var rows by mutableStateOf(listOf(
         StreamRow("steps", "Steps", sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null),
         StreamRow("location", "Location", locations.allProviders.any { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }),
         StreamRow("accelerometer", "Accelerometer", sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null),
-        StreamRow("gyroscope", "Gyroscope", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null)))
+        StreamRow("gyroscope", "Gyroscope", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null),
+        StreamRow("activity", "Physical activity", activitySource.available()),
+        StreamRow("light", "Ambient light", stateSources.available(DeviceStateSources.LIGHT)),
+        StreamRow("battery", "Battery and power state", stateSources.available(DeviceStateSources.BATTERY)),
+        StreamRow("screen", "Screen and unlock state", stateSources.available(DeviceStateSources.SCREEN)),
+        StreamRow("network", "Network connectivity", stateSources.available(DeviceStateSources.NETWORK)),
+        StreamRow("app_visibility", "Foreground app", stateSources.available(DeviceStateSources.APP_VISIBILITY))))
         private set
     var running by mutableStateOf(false); private set
     var count by mutableStateOf(0L); private set
@@ -76,10 +99,13 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
 
     fun permissions(id: String): Array<String> = when {
         id == "location" -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        id == "steps" && Build.VERSION.SDK_INT >= 29 -> arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)
+        (id == "steps" || id == "activity") && Build.VERSION.SDK_INT >= 29 -> arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)
         else -> emptyArray()
     }
+    /** True when this stream needs a special permission granted in system Settings, not a dialog. */
+    fun needsSpecialAccess(id: String): Boolean = id == "app_visibility"
     fun permitted(id: String): Boolean {
+        if (id == "app_visibility") return DeviceStateSources.usageAccessGranted(context)
         val p = permissions(id)
         return p.isEmpty() || p.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
     }
@@ -112,6 +138,7 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
         if (closed) return
         running = false
         sensors.unregisterListener(this); locations.removeUpdates(this)
+        stateSources.stopAll(); activitySource.stop()
         rows = rows.map { if (it.enabled) it.copy(status = "Stopped") else it }
         notice = message
         val stoppedSession = session
@@ -153,30 +180,97 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     private fun startStream(id: String) {
         if (!permitted(id)) { denied(id); return }
         try {
-            val ok = if (id == "location") {
-                val precise = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-                    .filter { locations.allProviders.contains(it) && locations.isProviderEnabled(it) && (precise || it != LocationManager.GPS_PROVIDER) }
-                providers.forEach { locations.requestLocationUpdates(it, 5000L, 0f, this, Looper.getMainLooper()) }
-                providers.isNotEmpty()
-            } else {
-                val sensor = types[id]?.let { sensors.getDefaultSensor(it) }
-                sensor != null && sensors.registerListener(this, sensor, 200_000)
+            val ok = when {
+                id == "location" -> {
+                    val precise = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                        .filter { locations.allProviders.contains(it) && locations.isProviderEnabled(it) && (precise || it != LocationManager.GPS_PROVIDER) }
+                    providers.forEach { locations.requestLocationUpdates(it, locationIntervalMs, 0f, this, Looper.getMainLooper()) }
+                    providers.isNotEmpty()
+                }
+                id == "activity" -> activitySource.start()
+                id in STATE_STREAMS -> stateSources.start(id)
+                else -> {
+                    val sensor = types[id]?.let { sensors.getDefaultSensor(it) }
+                    sensor != null && sensors.registerListener(this, sensor, motionPeriodUs)
+                }
             }
             update(id) { it.copy(status = if (ok) "Waiting for reading" else "Source unavailable") }
         } catch (_: SecurityException) { denied(id) }
         catch (_: Exception) { update(id) { it.copy(status = "Could not start source") } }
     }
     private fun stopStream(id: String) {
-        if (id == "location") locations.removeUpdates(this)
-        else types[id]?.let { sensors.getDefaultSensor(it) }?.let { sensors.unregisterListener(this, it) }
+        when {
+            id == "location" -> locations.removeUpdates(this)
+            id == "activity" -> activitySource.stop()
+            id in STATE_STREAMS -> stateSources.stop(id)
+            else -> types[id]?.let { sensors.getDefaultSensor(it) }?.let { sensors.unregisterListener(this, it) }
+        }
+    }
+
+    /**
+     * Entry point for sources that produce their own observations (device state, activity
+     * recognition). Persistence stays in this class so session binding, the serial writer and the
+     * storage limit are enforced in one place.
+     */
+    fun acceptStateSample(sample: StateSample) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post { acceptStateSample(sample) }; return }
+        if (closed || !running || rows.none { it.id == sample.stream && it.enabled }) return
+        persist(sample.stream, sample.values, sample.text, sample.unit,
+            sample.eventTimeUtcMillis, sample.monotonicTimeNanos, sample.source,
+            System.currentTimeMillis(), sample.quality)
+    }
+
+    /** AgentSense restart_sensing: re-register silent sources that are selected and running. */
+    fun restartStreams(ids: List<String>) {
+        if (closed || !running) return
+        ids.filter { id -> rows.any { it.id == id && it.enabled } }.forEach { id ->
+            try { stopStream(id); startStream(id) }
+            catch (e: Exception) { android.util.Log.w("LocalCollector", "Restart of $id failed", e) }
+        }
+    }
+
+    /**
+     * AgentSense lower/restore_sampling and reduce_gps_rate. Reduced rates stay far above the
+     * contract floors (15 minutes): motion 1 Hz, location once a minute.
+     */
+    fun setSampling(reduced: Boolean, reducedGps: Boolean) {
+        val motionUs = if (reduced) REDUCED_MOTION_PERIOD_US else MOTION_PERIOD_US
+        val strideNs = if (reduced) REDUCED_MOTION_STRIDE_NANOS else MOTION_STRIDE_NANOS
+        val locationMs = if (reduced || reducedGps) REDUCED_LOCATION_INTERVAL_MS else LOCATION_INTERVAL_MS
+        val motionChanged = motionUs != motionPeriodUs
+        val locationChanged = locationMs != locationIntervalMs
+        motionPeriodUs = motionUs; motionStrideNanos = strideNs; locationIntervalMs = locationMs
+        if (closed || !running) return
+        val restart = mutableListOf<String>()
+        if (motionChanged) restart += listOf("accelerometer", "gyroscope")
+        if (locationChanged) restart += "location"
+        restartStreams(restart)
+    }
+
+    /** Agent decision records ride the same session files and export path as observations. */
+    fun persistAgentRecord(record: JSONObject) {
+        if (closed || !running) return
+        val now = System.currentTimeMillis()
+        persist(AGENT_STREAM, record, record.optString("decision", record.optString("type", "agent")),
+            "record", now, SystemClock.elapsedRealtimeNanos(), "agentsense", now, JSONObject())
+    }
+
+    /**
+     * Driven by the recording service tick. Takes a direct read of any active device-state stream
+     * that has gone quiet, so no 15-minute window is empty merely because nothing changed.
+     */
+    fun heartbeat() {
+        if (closed || !running) return
+        try { stateSources.heartbeat() }
+        catch (e: Exception) { android.util.Log.w("LocalCollector", "Device-state heartbeat failed", e) }
     }
     override fun onSensorChanged(event: SensorEvent) {
         val id = types.entries.firstOrNull { it.value == event.sensor.type }?.key ?: return
         if (!running || rows.none { it.id == id && it.enabled }) return
         if (id != "steps") {
             val previous = lastAccepted[id]
-            if (previous != null && event.timestamp - previous < 200_000_000L) return
+            if (previous != null && event.timestamp - previous < motionStrideNanos) return
             lastAccepted[id] = event.timestamp
         }
         val received = System.currentTimeMillis()
@@ -218,31 +312,45 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
 
     private fun persist(id: String, values: JSONObject, text: String, unit: String,
                         eventUtc: Long, monotonic: Long, source: String, received: Long, quality: JSONObject) {
+        if (id != AGENT_STREAM) observer?.let { hook ->
+            try { hook(id, if (id in AGENT_VISIBLE_STREAMS) values else null) }
+            catch (e: Exception) { android.util.Log.w("LocalCollector", "Agent observer failed", e) }
+        }
         val activeSession = session
         val record = JSONObject().put("schemaVersion", 1).put("observationId", UUID.randomUUID().toString())
             .put("sessionId", activeSession).put("clockContextId", runId).put("clockAnchor", clockAnchor)
             .put("stream", id).put("eventTimeUtcMillis", eventUtc).put("receivedTimeUtcMillis", received)
             .put("monotonicTimeNanos", monotonic).put("source", source).put("values", values)
-            .put("units", unit).put("quality", quality).put("policyVersion", "background-phone-v2")
-            .put("consentVersion", "background-phone-collection-v2")
+            .put("units", unit).put("quality", quality).put("policyVersion", "background-phone-v3")
+            .put("consentVersion", ConsentPreferences.COLLECTION_VERSION)
         try {
             executor.execute {
                 try {
                     val saved = System.currentTimeMillis()
                     record.put("savedTimeUtcMillis", saved)
                     val data = (record.toString() + "\n").toByteArray(Charsets.UTF_8)
-                    val existing = directory.listFiles()?.sumOf { it.length() } ?: 0L
-                    check(existing + data.size <= 50L * 1024 * 1024) { "Storage limit reached" }
+                    // Rescan on first write, every RESCAN_EVERY writes, and whenever the cached
+                    // total is near the cap, so uploads pruning files cannot strand the counter high.
+                    if (storedBytes < 0 || writesSinceScan >= RESCAN_EVERY ||
+                        storedBytes > STORAGE_LIMIT_BYTES * 8 / 10) {
+                        storedBytes = directory.listFiles()?.sumOf { it.length() } ?: 0L
+                        writesSinceScan = 0
+                    }
+                    check(storedBytes + data.size <= STORAGE_LIMIT_BYTES) { "Storage limit reached" }
                     val file = File(directory, "$activeSession.jsonl")
                     java.io.FileOutputStream(file, true).use { out -> out.write(data); out.fd.sync() }
+                    storedBytes += data.size
+                    writesSinceScan++
+                    val total = storedBytes
                     main.post {
                         if (!closed) {
-                            count++; bytes = existing + data.size; lastSaved = saved
+                            count++; bytes = total; lastSaved = saved
                             update(id) { it.copy(reading = text, savedAt = saved,
                                 status = if (running && it.enabled) "Recording" else "Stopped") }
                         }
                     }
                 } catch (_: Exception) {
+                    storedBytes = -1L
                     main.post { if (!closed) stop("Storage write failed or 50 MB limit reached. Collection stopped.") }
                 }
             }
@@ -253,5 +361,29 @@ class LocalCollector(private val context: Context) : SensorEventListener, Locati
     fun close() {
         if (closed) return
         stop(); closed = true; executor.shutdown()
+    }
+
+    /**
+     * Only these streams are derived from physical-activity recognition. Device state, light,
+     * network and foreground-app streams must not drag ACTIVITY_RECOGNITION into their start path.
+     */
+    fun needsActivityRecognition(): Boolean = rows.any { it.enabled && it.id in RECOGNITION_STREAMS }
+
+    /** Streams that make the foreground service a health workload rather than a location one. */
+    fun hasSensorStreams(): Boolean = rows.any { it.enabled && it.id != "location" }
+
+    companion object {
+        val RECOGNITION_STREAMS = setOf("steps", "activity")
+        const val STORAGE_LIMIT_BYTES = 50L * 1024 * 1024
+        private const val RESCAN_EVERY = 500
+        const val AGENT_STREAM = "agent"
+        /** The only streams whose values the agent may read: device state, not sensors. */
+        val AGENT_VISIBLE_STREAMS = setOf("battery", "screen", "network")
+        private const val MOTION_PERIOD_US = 200_000
+        private const val MOTION_STRIDE_NANOS = 200_000_000L
+        private const val LOCATION_INTERVAL_MS = 5_000L
+        private const val REDUCED_MOTION_PERIOD_US = 1_000_000
+        private const val REDUCED_MOTION_STRIDE_NANOS = 1_000_000_000L
+        private const val REDUCED_LOCATION_INTERVAL_MS = 60_000L
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.work.*
+import com.example.healthdatacollector.agent.UploadGate
 import com.example.healthdatacollector.export.FirestoreSync
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -25,7 +26,8 @@ object SyncJobs {
     private fun block(c: Context) = File(c.noBackupFilesDir, "cloud-sync-blocked.json")
     fun blocked(c: Context, s: BoundSession): Boolean = try { block(c).readText() == s.uid } catch (_: Exception) { false }
     fun markBlocked(c: Context, s: BoundSession) { block(c).writeText(s.uid) }
-    fun resume(c: Context) { block(c).delete(); request(c) }
+    /** User "Sync now": clears an agent deferral too. User control wins over the agent. */
+    fun resume(c: Context) { block(c).delete(); UploadGate.clear(c); request(c) }
     fun install(c: Context) {
         val s = SessionGate.read(c) ?: return
         if (!SessionGate.canExport(c, s)) return
@@ -37,7 +39,7 @@ object SyncJobs {
     }
     fun request(c: Context) {
         val s = SessionGate.read(c) ?: return
-        if (!SessionGate.canExport(c, s) || blocked(c, s)) return
+        if (!SessionGate.canExport(c, s) || blocked(c, s) || UploadGate.deferred(c)) return
         val work = OneTimeWorkRequestBuilder<UploadWorker>().setConstraints(constraints())
             .setInputData(data(s)).addTag("health-export")
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
@@ -60,6 +62,8 @@ class UploadWorker(c: Context, p: WorkerParameters): Worker(c, p) {
         finally { auth.removeAuthStateListener(listener) }
         if (!SessionGate.canExport(applicationContext, session)) return Result.success()
         if (SyncJobs.blocked(applicationContext, session)) return Result.success()
+        // AgentSense defer_uploads: skip this run; the periodic job re-checks in 15 minutes.
+        if (UploadGate.deferred(applicationContext)) return Result.success()
         return try {
             val complete = synchronized(exportLock) {
                 if (isStopped) return Result.retry()

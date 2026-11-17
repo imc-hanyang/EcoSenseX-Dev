@@ -28,6 +28,18 @@ class ConsentPreferences(context: Context) {
     }
     fun saveCollection(uid: String, value: Boolean) = save(uid, "collection", COLLECTION_VERSION, value)
     fun saveExport(uid: String, value: Boolean) = save(uid, "export", EXPORT_VERSION, value)
+    /** Streams this participant switched off. Everything else available is on by default. */
+    fun optedOutStreams(uid: String): Set<String> = synchronized(lock) {
+        val a = read(uid).optJSONArray("streamOptOut") ?: return@synchronized emptySet()
+        (0 until a.length()).map { a.getString(it) }.toSet()
+    }
+    fun saveOptedOutStreams(uid: String, ids: Set<String>) = synchronized(lock) {
+        val d = read(uid).put("streamOptOut", org.json.JSONArray(ids.sorted()))
+            .put("streamOptOutUpdatedAtMillis", System.currentTimeMillis())
+        val f = file(uid); val stream = f.startWrite()
+        try { stream.write(d.toString().toByteArray()); f.finishWrite(stream) }
+        catch (e: Exception) { f.failWrite(stream); throw e }
+    }
     private fun save(uid: String, key: String, version: String, value: Boolean) = synchronized(lock) {
         val d = read(uid).put(key, value).put("${key}Version", version)
             .put("${key}UpdatedAtMillis", System.currentTimeMillis())
@@ -36,7 +48,10 @@ class ConsentPreferences(context: Context) {
         catch (e: Exception) { f.failWrite(stream); throw e }
     }
     companion object {
-        const val COLLECTION_VERSION = "background-phone-collection-v2"
+        // v3 adds activity recognition, ambient light, battery/power, screen, network and
+        // foreground-app streams. Bumping the version deliberately invalidates v2 consent, so
+        // every participant re-consents before any of the new categories is recorded.
+        const val COLLECTION_VERSION = "background-phone-collection-v3"
         const val EXPORT_VERSION = "automatic-firestore-export-v2"
         private val lock = Any()
     }

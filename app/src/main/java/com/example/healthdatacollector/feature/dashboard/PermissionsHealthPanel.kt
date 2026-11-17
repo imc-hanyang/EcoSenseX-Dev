@@ -88,9 +88,9 @@ fun PermissionsHealthPanel(uid:String) {
         }
     }
     LaunchedEffect(uid,resumed,enabled,selected) {
+        val client=HealthImporter.client(context)
         while(resumed) {
             try {
-                val client=HealthImporter.client(context)
                 val currentGrants=client?.permissionController?.getGrantedPermissions() ?: emptySet()
                 granted=currentGrants
                 val permitted=selected.filter { HealthImporter.permission(it) in currentGrants }.toSet()
@@ -98,7 +98,7 @@ fun PermissionsHealthPanel(uid:String) {
                 status=withContext(Dispatchers.IO){store.status(uid)}
             } catch(e:kotlinx.coroutines.CancellationException) {throw e}
             catch(e:Exception) {error="Cannot refresh health status: ${e.javaClass.simpleName}"}
-            kotlinx.coroutines.delay(5_000L)
+            kotlinx.coroutines.delay(10_000L)
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){

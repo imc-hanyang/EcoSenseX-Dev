@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- Play services activity recognition on API 28; the runtime permission above covers 29+. -->
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION"
+        android:maxSdkVersion="28" />
+    <!-- Foreground-app stream. Appop permission: declaring it only makes the app appear in
+         Settings > Special app access > Usage access, where the participant grants it by hand. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
@@ -55,6 +62,17 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
+        <receiver android:name=".collection.ActivityUpdatesReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.healthdatacollector.ACTIVITY_UPDATE" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".watch.PhoneWatchService" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/hdc/watch/v1/" />
+            </intent-filter>
+        </service>
     </application>
 
     <queries>

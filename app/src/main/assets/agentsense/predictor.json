@@ -1,0 +1,57 @@
+{
+  "version": "1.0.0",
+  "created": "2026-11-16",
+  "model": "discrete-time logistic hazard (logistic regression)",
+  "predicts": "probability that ALL streams go silent for the next 30 min, given the current 15-min window had data",
+  "window_minutes": 15,
+  "trained_on": "EVApp, 130 participants, 552,087 windows",
+  "formula": "p = 1 / (1 + exp(-(intercept + sum_i weight_i * feature_i)))",
+  "intercept": 0.430183,
+  "feature_order": [
+    "charging",
+    "low_battery",
+    "battery_saver",
+    "in_use",
+    "idle_30min",
+    "wifi",
+    "mobile_data",
+    "offline",
+    "night",
+    "morning",
+    "afternoon",
+    "evening",
+    "weekend",
+    "h_gaps_last_day",
+    "h_log_since_gap",
+    "h_streams_now",
+    "h_prev_full"
+  ],
+  "weights": {
+    "charging": -1.507811,
+    "low_battery": 1.006179,
+    "battery_saver": 0.30974,
+    "in_use": -0.436788,
+    "idle_30min": -0.108822,
+    "wifi": 0.679993,
+    "mobile_data": 0.175364,
+    "offline": 0.645875,
+    "night": 0.495925,
+    "morning": -0.229339,
+    "afternoon": -0.216315,
+    "evening": 0.385383,
+    "weekend": 0.106305,
+    "h_gaps_last_day": 0.135019,
+    "h_log_since_gap": -0.5786,
+    "h_streams_now": -2.841,
+    "h_prev_full": -1.746802
+  },
+  "thresholds": {
+    "high_risk": 0.005939,
+    "high_risk_meaning": "top 10% of windows; these held 83% of gaps"
+  },
+  "validation": {
+    "auc_held_out_participants_mean": 0.889914,
+    "folds": 5
+  },
+  "personalization": "none in v1 (population weights only); personal updates are future work"
+}

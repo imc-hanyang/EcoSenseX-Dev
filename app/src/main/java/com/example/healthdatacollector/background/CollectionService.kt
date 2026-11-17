@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.*
 import com.example.healthdatacollector.MainActivity
+import com.example.healthdatacollector.agent.AgentRuntime
 import com.example.healthdatacollector.settings.ConsentPreferences
 
 class CollectionService: Service() {
@@ -35,9 +36,11 @@ class CollectionService: Service() {
                         collector.start()
                         started = collector.running
                         if (!started) { stopSelf(); return }
+                        AgentRuntime.attach(this@CollectionService, collector)
                         lastRotation = now
                     }
                 } else if (!collector.running) { stopSelf(); return }
+                if (started) { collector.heartbeat(); AgentRuntime.tick() }
                 if (started && now - lastRotation >= 60_000L) {
                     collector.rotateForBackground()
                     lastRotation = now
@@ -62,8 +65,8 @@ class CollectionService: Service() {
             check(SessionGate.valid(this, s) && ConsentPreferences(this).collectionAllowed(s.uid))
             check(collector.rows.any { it.enabled })
             val location = collector.rows.any { it.id == "location" && it.enabled }
-            val motion = collector.rows.any { it.id != "location" && it.enabled }
-            if (motion && Build.VERSION.SDK_INT >= 29) {
+            val motion = collector.hasSensorStreams()
+            if (collector.needsActivityRecognition() && Build.VERSION.SDK_INT >= 29) {
                 check(checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED)
             }
             val manager = getSystemService(NotificationManager::class.java)
@@ -101,6 +104,7 @@ class CollectionService: Service() {
     }
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        AgentRuntime.detach(collector)
         collector.stop("Collection stopped. Saved observations remain queued for permitted sync.")
         if (wake?.isHeld == true) wake?.release()
         wake = null

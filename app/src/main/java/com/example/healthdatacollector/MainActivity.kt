@@ -17,6 +17,7 @@ import com.example.healthdatacollector.feature.auth.AuthScreen
 import com.example.healthdatacollector.feature.auth.ParticipantEnrollmentRepository
 import com.example.healthdatacollector.feature.dashboard.DashboardScreen
 import com.google.firebase.auth.FirebaseAuth
+import com.example.healthdatacollector.watch.DirectWatchJobs
 import com.example.healthdatacollector.health.HealthJobs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -44,7 +45,9 @@ class MainActivity: ComponentActivity() {
                             val prior = SessionGate.read(applicationContext)
                             if (prior != null && prior.uid != next) {
                                 CollectionService.stop(this@MainActivity)
-                                collector.cloud.clearEnrollment()
+                                com.example.healthdatacollector.watch.PhoneWatchPrivacy.stopForBoundAccount(applicationContext)
+                    collector.cloud.clearEnrollment()
+                    DirectWatchJobs.cancel(applicationContext)
                     HealthJobs.cancel(applicationContext)
                                 collector.rows.forEach { collector.toggle(it.id, false) }
                             }
@@ -64,6 +67,7 @@ class MainActivity: ComponentActivity() {
                             if (active && auth.currentUser?.uid == expected) {
                                 try {
                                     collector.cloud.bindEnrollment(expected, value)
+                                    DirectWatchJobs.install(applicationContext)
                                     HealthJobs.install(applicationContext)
                                     pid = value; boundUid = expected
                                 } catch (e: Exception) { error = "Could not restore session. Retry." }
@@ -83,7 +87,9 @@ class MainActivity: ComponentActivity() {
                 }
                 val logout: () -> Unit = {
                     CollectionService.stop(this@MainActivity)
+                    com.example.healthdatacollector.watch.PhoneWatchPrivacy.stopForBoundAccount(applicationContext)
                     collector.cloud.clearEnrollment()
+                    DirectWatchJobs.cancel(applicationContext)
                     HealthJobs.cancel(applicationContext)
                     collector.rows.forEach { collector.toggle(it.id, false) }
                     boundUid = null; pid = null
