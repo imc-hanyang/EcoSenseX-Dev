@@ -17,6 +17,7 @@ import com.example.healthdatacollector.feature.auth.AuthScreen
 import com.example.healthdatacollector.feature.auth.ParticipantEnrollmentRepository
 import com.example.healthdatacollector.feature.dashboard.DashboardScreen
 import com.google.firebase.auth.FirebaseAuth
+import com.example.healthdatacollector.health.HealthJobs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -44,6 +45,7 @@ class MainActivity: ComponentActivity() {
                             if (prior != null && prior.uid != next) {
                                 CollectionService.stop(this@MainActivity)
                                 collector.cloud.clearEnrollment()
+                    HealthJobs.cancel(applicationContext)
                                 collector.rows.forEach { collector.toggle(it.id, false) }
                             }
                             uid = next; boundUid = null; pid = null; error = null
@@ -62,6 +64,7 @@ class MainActivity: ComponentActivity() {
                             if (active && auth.currentUser?.uid == expected) {
                                 try {
                                     collector.cloud.bindEnrollment(expected, value)
+                                    HealthJobs.install(applicationContext)
                                     pid = value; boundUid = expected
                                 } catch (e: Exception) { error = "Could not restore session. Retry." }
                             }
@@ -81,6 +84,7 @@ class MainActivity: ComponentActivity() {
                 val logout: () -> Unit = {
                     CollectionService.stop(this@MainActivity)
                     collector.cloud.clearEnrollment()
+                    HealthJobs.cancel(applicationContext)
                     collector.rows.forEach { collector.toggle(it.id, false) }
                     boundUid = null; pid = null
                     auth.signOut()

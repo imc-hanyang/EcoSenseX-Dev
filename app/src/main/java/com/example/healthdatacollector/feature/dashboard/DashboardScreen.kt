@@ -23,6 +23,11 @@ import java.util.Date
 @Composable
 fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit) {
     val context = LocalContext.current
+    var showPermissionsHealth by remember(uid) { mutableStateOf(false) }
+    if (showPermissionsHealth) {
+        PermissionsHealthScreen(uid) { showPermissionsHealth = false }
+        return
+    }
     val preferences = remember { ConsentPreferences(context.applicationContext) }
     var consent by remember(uid) { mutableStateOf(preferences.collectionAllowed(uid)) }
     var error by remember(uid) { mutableStateOf<String?>(null) }
@@ -51,6 +56,9 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             TextButton(onClick = onLogout) { Text("Logout") }
             Text("Background data collection", style = MaterialTheme.typography.headlineMedium)
+            Button(onClick = { showPermissionsHealth = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Permissions & Samsung Health")
+            }
             Text(if (collector.running) "Recording in foreground service" else "Collection stopped")
             Text(collector.notice)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -92,11 +100,12 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
                         })
                 }
             }
+            HealthSensorRows(uid)
             Text("Last local save: ${time(collector.lastSaved)}")
             Text("Local save counter: ${collector.count} (not pending-queue count)")
             Text("Storage is capped at 50 MiB; collection stops safely if the queue fills. Acknowledged automatic chunks are pruned.")
             CloudUploadPanel(collector)
-            Text("Health Connect and wearable records are not connected. Force-stop/reboot requires opening the app and starting collection again. This prototype is not research-ready.", style = MaterialTheme.typography.bodySmall)
+            Text("Samsung Health imports and permissions are available in Permissions & Samsung Health above. Imported records are not live watch readings. Force-stop/reboot requires restarting phone collection. Prototype only.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
