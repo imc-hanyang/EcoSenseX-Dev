@@ -1,0 +1,797 @@
+{
+ "version": 1,
+ "rules": [
+  {
+   "id": "P1",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "idle_30"
+   ],
+   "effect": {
+    "lift": 2.0
+   },
+   "scope": {
+    "android_min": 6
+   },
+   "source": "Android platform docs (Doze)",
+   "evidence": {
+    "evapp": 2.0,
+    "studentlife": 4.1
+   },
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "P2",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "charging"
+   ],
+   "effect": {
+    "lift": 0.13
+   },
+   "scope": {
+    "android_min": 6
+   },
+   "source": "Android platform docs (Doze never engages while charging)",
+   "evidence": {
+    "evapp": 0.13,
+    "studentlife": 0.02,
+    "extrasensory": 0.57
+   },
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "P3",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "wake"
+   ],
+   "effect": {
+    "lift": 0.33
+   },
+   "scope": {
+    "android_min": 6
+   },
+   "source": "Android platform docs (Doze exits on screen on)",
+   "evidence": {
+    "evapp": 3.0
+   },
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "P4",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "charging"
+   ],
+   "effect": {
+    "lift": 0.13
+   },
+   "scope": {
+    "android_min": 9
+   },
+   "source": "Android developer docs (standby buckets lifted while charging)",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "P5",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "bucket_restricted"
+   ],
+   "effect": {
+    "lift": 2.0
+   },
+   "scope": {
+    "android_min": 9
+   },
+   "source": "Android developer docs (app standby buckets)",
+   "evidence": {
+    "evapp_in_use": 0.51,
+    "studentlife_in_use": 0.22
+   },
+   "verdict": "partly",
+   "prior_weight": 1
+  },
+  {
+   "id": "P6",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "battery_saver_on"
+   ],
+   "effect": {
+    "lift": 1.5
+   },
+   "scope": {
+    "android_min": 9
+   },
+   "source": "Android developer docs (Android 9 power changes)",
+   "evidence": {
+    "evapp_within_person": 1.5
+   },
+   "verdict": "supported",
+   "prior_weight": 1,
+   "trigger": false
+  },
+  {
+   "id": "P7",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "idle_30"
+   ],
+   "effect": {
+    "lift": 1.0
+   },
+   "scope": {},
+   "source": "Chen et al., MobiCom 2015",
+   "verdict": "partly",
+   "prior_weight": 0,
+   "trigger": false
+  },
+  {
+   "id": "P8",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "vendor_restrictive"
+   ],
+   "effect": {
+    "lift": 1.0
+   },
+   "scope": {},
+   "source": "Zhou et al., ASE 2020, DOI 10.1145/3324884.3416637; DontKillMyApp",
+   "verdict": "to_test",
+   "prior_weight": 0,
+   "trigger": false
+  },
+  {
+   "id": "P9",
+   "layer": "expert",
+   "kind": "predictive",
+   "condition": [
+    "battery_low",
+    "not_charging"
+   ],
+   "effect": {
+    "lift": 3.0
+   },
+   "scope": {},
+   "source": "Künzler et al., IMWUT 2019, DOI 10.1145/3369805",
+   "evidence": {
+    "evapp": 3.0,
+    "extrasensory": 2.4
+   },
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-LOWBAT",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "battery_low",
+    "not_charging"
+   ],
+   "effect": {
+    "lift": 2.3
+   },
+   "source": "EVApp, ExtraSensory mining",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-OFFLINE",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "offline"
+   ],
+   "effect": {
+    "lift": 1.9
+   },
+   "source": "EVApp mining",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-PERM",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "permission_changed"
+   ],
+   "effect": {
+    "lift": 3.3
+   },
+   "source": "EVApp mining",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-IDLE",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "idle_30"
+   ],
+   "effect": {
+    "lift": 2.0
+   },
+   "source": "EVApp, StudentLife mining",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-CHARGING",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "charging"
+   ],
+   "effect": {
+    "lift": 0.13
+   },
+   "source": "EVApp, StudentLife, ExtraSensory mining",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-INUSE",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "phone_in_use"
+   ],
+   "effect": {
+    "lift": 0.51
+   },
+   "source": "EVApp, StudentLife mining",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-SAVER",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "battery_saver_on"
+   ],
+   "effect": {
+    "lift": 1.0
+   },
+   "source": "EVApp mining (33.8% vs 32.9%)",
+   "verdict": "supported",
+   "prior_weight": 0,
+   "trigger": false
+  },
+  {
+   "id": "POP-IDLE-AT-START",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "screen_off"
+   ],
+   "effect": {
+    "lift": 1.0
+   },
+   "source": "EVApp mining (61.2% vs 63.4%)",
+   "verdict": "supported",
+   "prior_weight": 0,
+   "trigger": false
+  },
+  {
+   "id": "POP-FORECAST",
+   "layer": "population",
+   "kind": "predictive",
+   "condition": [
+    "forecast_alert"
+   ],
+   "effect": {
+    "lift": 1.0
+   },
+   "source": "Gap forecaster (EBM + rule start), 7 datasets",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "A1",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "still",
+    "screen_off"
+   ],
+   "effect": {
+    "action": "ACT-IDLE"
+   },
+   "source": "Paek et al., MobiSys 2010, DOI 10.1145/1814433.1814463",
+   "verdict": "supported",
+   "prior_weight": 2,
+   "learnable": [
+    "idle_timer_min"
+   ]
+  },
+  {
+   "id": "A2",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "still",
+    "screen_off",
+    "night"
+   ],
+   "effect": {
+    "action": "ACT-SLEEP"
+   },
+   "source": "Wang et al., MobiSys 2009, DOI 10.1145/1555816.1555835",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "A3",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "low_battery_flag"
+   ],
+   "effect": {
+    "action": "ACT-PASSIVE-LOC"
+   },
+   "source": "Lin et al., MobiSys 2010, DOI 10.1145/1814433.1814462",
+   "verdict": "supported",
+   "prior_weight": 1
+  },
+  {
+   "id": "A4",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "on_cellular",
+    "not_charging",
+    "upload_not_urgent"
+   ],
+   "effect": {
+    "action": "ACT-DEFER-UPLOAD"
+   },
+   "source": "Balasubramanian et al., IMC 2009, DOI 10.1145/1644893.1644927",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "A5",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "on_cellular",
+    "data_budget_reached"
+   ],
+   "effect": {
+    "action": "ACT-DEFER-UPLOAD"
+   },
+   "source": "Huang et al., MobiSys 2012",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "A7",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "hot"
+   ],
+   "effect": {
+    "action": "ACT-THERMAL-PAUSE"
+   },
+   "source": "Vetter et al., J. Power Sources 2005, DOI 10.1016/j.jpowsour.2005.01.006",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "A10",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "restricted"
+   ],
+   "effect": {
+    "action": "ACT-EXEMPTION"
+   },
+   "source": "Android platform docs (battery optimisation exemption)",
+   "verdict": "supported",
+   "prior_weight": 1
+  },
+  {
+   "id": "A13",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "low_battery_flag"
+   ],
+   "effect": {
+    "action": "ACT-BATCH-SENSORS"
+   },
+   "source": "Lu et al., SenSys 2010, DOI 10.1145/1869983.1869992",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "P9-ACT",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "battery_low",
+    "not_charging"
+   ],
+   "effect": {
+    "action": "ACT-LOW-BATTERY"
+   },
+   "source": "Künzler et al., IMWUT 2019; POP-LOWBAT",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-FORECAST-LOWBAT",
+   "layer": "population",
+   "kind": "action",
+   "condition": [
+    "forecast_alert",
+    "battery_le_40",
+    "not_charging"
+   ],
+   "effect": {
+    "action": "ACT-LOW-BATTERY"
+   },
+   "source": "Action table: forecast alert at or below 40%",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "HEALTH-STALE",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "stale_stream"
+   ],
+   "effect": {
+    "action": "ACT-REREGISTER-SENSOR"
+   },
+   "source": "Health check STALE_*",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "HEALTH-SERVICE",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "service_down"
+   ],
+   "effect": {
+    "action": "ACT-RESTART-SERVICE"
+   },
+   "source": "Health check SERVICE_DOWN; P8",
+   "verdict": "supported",
+   "prior_weight": 2
+  },
+  {
+   "id": "POP-PERM-ACT",
+   "layer": "population",
+   "kind": "action",
+   "condition": [
+    "permission_revoked"
+   ],
+   "effect": {
+    "action": "ACT-PERM-PROMPT"
+   },
+   "source": "EVApp mining (lift 3.3); timing A8, A9",
+   "verdict": "supported",
+   "prior_weight": 1
+  },
+  {
+   "id": "POP-FORECAST-ACT",
+   "layer": "population",
+   "kind": "action",
+   "condition": [
+    "forecast_alert",
+    "health_check_failed"
+   ],
+   "effect": {
+    "action": "ACT-REMIND"
+   },
+   "source": "Gap forecaster alert with a failed heartbeat check",
+   "verdict": "supported",
+   "prior_weight": 1
+  },
+  {
+   "id": "HEALTH-ESCALATE",
+   "layer": "expert",
+   "kind": "action",
+   "condition": [
+    "stale_retries_exhausted"
+   ],
+   "effect": {
+    "action": "ACT-RESTART-SERVICE"
+   },
+   "source": "Action table: re-register 2 tries, then a silent service restart",
+   "verdict": "supported",
+   "prior_weight": 2
+  }
+ ],
+ "actions": [
+  {
+   "id": "ACT-RESTART-SERVICE",
+   "consent_class": "silent_restart",
+   "user_facing": false,
+   "scored": true,
+   "precondition": "service down or no heartbeat for 45 min",
+   "cost": {
+    "bat": 1.0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "heartbeat_and_samples",
+    "window_min": 10
+   },
+   "prior_p": 0.6,
+   "prior_weight": 2,
+   "cooldown_min": 15,
+   "max_tries": 3,
+   "tries_window_min": 60
+  },
+  {
+   "id": "ACT-REREGISTER-SENSOR",
+   "consent_class": "silent_restart",
+   "user_facing": false,
+   "scored": true,
+   "precondition": "one stream stale for 2x its rate",
+   "cost": {
+    "bat": 0.5,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "stream_resumed",
+    "window_min": 20
+   },
+   "prior_p": 0.6,
+   "prior_weight": 2,
+   "cooldown_min": 10,
+   "max_tries": 2,
+   "tries_window_min": 60
+  },
+  {
+   "id": "ACT-IDLE",
+   "consent_class": "gate_sensors",
+   "user_facing": false,
+   "scored": false,
+   "precondition": "mode conditions",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "floors_met",
+    "window_min": 60
+   },
+   "prior_p": 0.9,
+   "prior_weight": 2
+  },
+  {
+   "id": "ACT-SLEEP",
+   "consent_class": "gate_sensors",
+   "user_facing": false,
+   "scored": false,
+   "precondition": "mode conditions",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "floors_met",
+    "window_min": 60
+   },
+   "prior_p": 0.9,
+   "prior_weight": 2
+  },
+  {
+   "id": "ACT-BATCH-SENSORS",
+   "consent_class": "change_sampling",
+   "user_facing": false,
+   "scored": false,
+   "precondition": "sensor supports batching",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "floors_met",
+    "window_min": 60
+   },
+   "prior_p": 0.8,
+   "prior_weight": 2
+  },
+  {
+   "id": "ACT-PASSIVE-LOC",
+   "consent_class": "change_sampling",
+   "user_facing": false,
+   "scored": false,
+   "precondition": "low-battery flag",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "floors_met",
+    "window_min": 60
+   },
+   "prior_p": 0.7,
+   "prior_weight": 1
+  },
+  {
+   "id": "ACT-DEFER-UPLOAD",
+   "consent_class": "change_sampling",
+   "user_facing": false,
+   "scored": false,
+   "precondition": "on cellular and not urgent",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "upload_done",
+    "window_min": 1440
+   },
+   "prior_p": 0.9,
+   "prior_weight": 2
+  },
+  {
+   "id": "ACT-LOW-BATTERY",
+   "consent_class": "change_sampling",
+   "user_facing": false,
+   "scored": false,
+   "precondition": "low-battery flag",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "not_dead_before_charge",
+    "window_min": 360
+   },
+   "prior_p": 0.6,
+   "prior_weight": 2
+  },
+  {
+   "id": "ACT-THERMAL-PAUSE",
+   "consent_class": null,
+   "user_facing": false,
+   "scored": false,
+   "precondition": "hot",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 0
+   },
+   "probe": {
+    "check": "cooled",
+    "window_min": 20
+   },
+   "prior_p": 0.8,
+   "prior_weight": 2
+  },
+  {
+   "id": "ACT-EXEMPTION",
+   "consent_class": "ask_user",
+   "user_facing": true,
+   "scored": true,
+   "precondition": "restriction detected",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 1
+   },
+   "probe": {
+    "check": "exemption_granted",
+    "window_min": 1440
+   },
+   "prior_p": 0.4,
+   "prior_weight": 1,
+   "cooldown_min": 10080,
+   "max_tries": 2,
+   "tries_window_min": 525600
+  },
+  {
+   "id": "ACT-PERM-PROMPT",
+   "consent_class": "notify_user",
+   "user_facing": true,
+   "scored": true,
+   "precondition": "permission revoked",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 1
+   },
+   "probe": {
+    "check": "permission_granted",
+    "window_min": 1440
+   },
+   "prior_p": 0.5,
+   "prior_weight": 1,
+   "cooldown_min": 1440,
+   "max_tries": 2,
+   "tries_window_min": 10080
+  },
+  {
+   "id": "ACT-REMIND",
+   "consent_class": "notify_user",
+   "user_facing": true,
+   "scored": true,
+   "precondition": "forecast alert and heartbeat check failed",
+   "cost": {
+    "bat": 0,
+    "data": 0,
+    "heat": 0,
+    "att": 1
+   },
+   "probe": {
+    "check": "data_next_bin",
+    "window_min": 360
+   },
+   "prior_p": 0.3,
+   "prior_weight": 1,
+   "cooldown_min": 360,
+   "max_tries": 4,
+   "tries_window_min": 1440
+  }
+ ],
+ "params": {
+  "holdback_p": 0.1,
+  "holdback_margin": 0.05,
+  "demote_below": 0.2,
+  "demote_min_trials": 5,
+  "cost_eta": 0.1,
+  "period_min": 15,
+  "default_gap_hours": 1.0,
+  "request_ttl_min": 240,
+  "power_model": {
+   "cpu_ma_per_core": 150,
+   "location_fix_mah_balanced": 0.3,
+   "location_fix_mah_low": 0.1,
+   "location_fix_mah_high": 1.5,
+   "sensor_ma_full": 0.6,
+   "sensor_ma_batched": 0.15,
+   "radio_mah_per_mb_wifi": 0.5,
+   "radio_mah_per_mb_cell": 3.0,
+   "default_capacity_mah": 4000
+  }
+ }
+}

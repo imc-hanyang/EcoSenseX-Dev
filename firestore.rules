@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// HealthDataCollector — Firestore rules (2026-11-18)
+// Participants can only create their own enrollment and write their own data.
+// Nobody can read data from the app; researchers read in the console or with the Admin SDK
+// (both bypass these rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // The signed-in user owns participant {pid}.
+    function owns(pid) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/participants/$(pid))
+        && get(/databases/$(database)/documents/participants/$(pid)).data.uid == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------------- enrollment
+    // Counter document enrollmentCounters/participants { lastAssigned: <int> } must be created
+    // once by hand in the console. The app may only increase it by exactly one.
+    match /enrollmentCounters/participants {
+      allow read: if signedIn();
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAssigned'])
+        && request.resource.data.lastAssigned == resource.data.lastAssigned + 1;
+    }
+
+    // uid -> pid mapping; one per account, never changed by the app.
+    match /participantEnrollments/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'pid', 'number', 'enrolledAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.pid is string
+        && request.resource.data.number is int
+        && request.resource.data.enrolledAt == request.time;
+    }
+
+    match /participants/{pid} {
+      // New participants only; an existing pid can never be taken over.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['pid', 'uid', 'enrolledAt', 'schemaVersion', 'device'])
+        && request.resource.data.pid == pid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.enrolledAt == request.time
+        && request.resource.data.device is map;
+
+      // ------------------------------------------------------------ phone batches
+      // Upload retries may rewrite the same batch id, so create and update are both allowed.
+      match /batches/{batchId} {
+        allow create, update: if owns(pid)
+          && request.resource.data.keys().hasAll(['schemaVersion', 'payloadFormat', 'uid', 'pid', 'sessionId', 'n', 'samples'])
+          && request.resource.data.keys().hasOnly(['schemaVersion', 'payloadFormat', 'uid', 'pid', 'sessionId', 'n', 'samples',
+                                                   'uploadedAt', 'clientUploadTimeUtcMillis', 'device'])
+          && request.resource.data.payloadFormat == 'phone-raw-v1'
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.pid == pid
+          && request.resource.data.samples is list
+          && request.resource.data.samples.size() <= 100
+          && request.resource.data.n == request.resource.data.samples.size()
+          && (!('uploadedAt' in request.resource.data) || request.resource.data.uploadedAt == request.time)
+          && (!('clientUploadTimeUtcMillis' in request.resource.data) || request.resource.data.clientUploadTimeUtcMillis is int)
+          && (!('device' in request.resource.data) || request.resource.data.device is map);
+      }
+
+      // ------------------------------------------------------- Health Connect records
+      // Edited records are rewritten; records deleted in Health Connect are deleted here.
+      match /healthRecords/{recordKey} {
+        allow create, update: if owns(pid)
+          && request.resource.data.schemaVersion in [1, 2]
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.pid == pid
+          && request.resource.data.type is string
+          && request.resource.data.recordId is string
+          && request.resource.data.data is map;
+        allow delete: if owns(pid);
+      }
+    }
+
+    // AgentSense v2: study contract, read by the app at start (edited by the team in the console).
+    match /contracts/{studyId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

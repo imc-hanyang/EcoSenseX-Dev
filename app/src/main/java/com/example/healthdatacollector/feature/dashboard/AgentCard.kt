@@ -1,93 +1,68 @@
 package com.example.healthdatacollector.feature.dashboard
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.example.healthdatacollector.agent.AgentMode
 import com.example.healthdatacollector.agent.AgentRuntime
+import com.example.healthdatacollector.agent.Settings
+import com.example.healthdatacollector.feature.debug.DebugDialog
+import com.example.healthdatacollector.ui.AppLogo
 import java.util.Locale
 
-private val MODE_TEXT = linkedMapOf(
-    AgentMode.SHADOW to ("Shadow" to "Predicts and logs every decision, but never acts."),
-    AgentMode.SAFE to ("Safe actions" to "May restart silent streams, adjust sampling and defer or flush uploads."),
-    AgentMode.FULL to ("Full" to "Also sends optional requests to the participant: at most the contract's daily limit, during the day, only while the phone is in use.")
-)
-
+/**
+ * Read-only view of the AgentSense v2 agent. Tapping the logo 7 times opens the testbed debug
+ * screen (setting 0-5, device tier, mark button, timing loop); participants never need it.
+ */
 @Composable
 fun AgentCard(collecting: Boolean) {
-    val context = LocalContext.current
-    LaunchedEffect(collecting) { if (!collecting) AgentRuntime.prime(context) }
     val ui = AgentRuntime.ui
+    var taps by remember { mutableIntStateOf(0) }
+    var lastTap by remember { mutableLongStateOf(0L) }
+    var debug by remember { mutableStateOf(false) }
+    if (debug) DebugDialog(onClose = { debug = false })
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("AgentSense", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Every 15 minutes the agent estimates the risk that all streams go silent, and decides whether to act within the study contract. It sees timestamps for sensor streams and values only for battery, screen and network state.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (ui.contractStatus.isNotBlank()) {
-                Text("Contract: ${ui.contractStatus}", style = MaterialTheme.typography.labelMedium,
-                    color = if (ui.contractStatus.contains("DRAFT", ignoreCase = true)) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppLogo(size = 28.dp, modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    val now = System.currentTimeMillis()
+                    taps = if (now - lastTap < 1500) taps + 1 else 1
+                    lastTap = now
+                    if (taps >= 7) { taps = 0; debug = true }
+                })
+                Text("AgentSense", style = MaterialTheme.typography.titleMedium)
             }
+            Text("Saves battery while your phone rests and keeps collection running: it slows sensors when the phone is still, " +
+                "pauses heavy sensors if the phone gets hot, and fixes stopped sensors. Occasionally it may ask you to check a setting.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AgentRuntime.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-
-            Text("Mode", style = MaterialTheme.typography.titleSmall)
-            MODE_TEXT.forEach { (mode, text) ->
-                Row(
-                    Modifier.fillMaxWidth()
-                        .selectable(selected = ui.mode == mode, role = Role.RadioButton,
-                            onClick = { AgentRuntime.setMode(context, mode) })
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    RadioButton(selected = ui.mode == mode, onClick = null)
-                    Column(Modifier.padding(start = 8.dp)) {
-                        Text(text.first, style = MaterialTheme.typography.bodyMedium)
-                        Text(text.second, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
             HorizontalDivider()
             if (!collecting || !AgentRuntime.running) {
                 Text("The agent runs only while collection is recording.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text(ui.windowLabel, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val mode = when (ui.mode) { "idle" -> "Resting (sensors slowed)"; "sleep" -> "Night (sensors slowed)"; else -> "Active (normal rates)" }
+                Text(mode + (if (ui.lowBattery) " · battery saving" else "") + (if (ui.thermal != "normal") " · cooling down" else ""),
+                    style = MaterialTheme.typography.bodyLarge)
+                Text(ui.forecast, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ui.risk?.let { r ->
-                    Text(
-                        String.format(Locale.US, "Gap risk %.3f%%%s", r * 100, if (ui.highRisk) " · high risk" else ""),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (ui.highRisk) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
+                    Text(String.format(Locale.US, "Gap risk %.1f%%%s", r * 100, if (ui.alert) " · alert" else ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (ui.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 }
-                Text("Decision: ${ui.decision}", style = MaterialTheme.typography.bodyMedium)
-                Text(ui.reason, style = MaterialTheme.typography.bodySmall,
+                if (ui.reasons.isNotEmpty()) Text("Why: ${ui.reasons.joinToString(" ")}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (ui.matchedRules.isNotEmpty()) {
-                    Text("Strongest matched rules: ${ui.matchedRules.joinToString()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("In effect: ${ui.effects}", style = MaterialTheme.typography.bodySmall)
+                Text("Last decision: ${ui.decision}", style = MaterialTheme.typography.bodyMedium)
+                if (ui.reason.isNotEmpty()) Text(ui.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(
-                "Today: ${ui.decisionsToday} decisions · ${ui.actionsToday} actions · ${ui.holdbacksToday} holdbacks · ${ui.requestsToday}/${ui.requestsMax} participant requests",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Today: ${ui.actionsToday} actions · ${ui.notificationsToday} requests" +
+                if (ui.setting != Settings.FULL_AGENT) " · test setting ${ui.setting}" else "",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

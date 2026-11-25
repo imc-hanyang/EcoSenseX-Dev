@@ -28,6 +28,18 @@ class ConsentPreferences(context: Context) {
     }
     fun saveCollection(uid: String, value: Boolean) = save(uid, "collection", COLLECTION_VERSION, value)
     fun saveExport(uid: String, value: Boolean) = save(uid, "export", EXPORT_VERSION, value)
+    /**
+     * Whether the participant left collection running. Set by Start, cleared by Stop, logout and
+     * consent withdrawal; read after reboot, app update or a system restart of the service.
+     */
+    fun collectionIntent(uid: String): Boolean = synchronized(lock) { read(uid).optBoolean("collectionRunning", false) }
+    fun saveCollectionIntent(uid: String, running: Boolean) = synchronized(lock) {
+        val d = read(uid).put("collectionRunning", running).put("collectionRunningUpdatedAtMillis", System.currentTimeMillis())
+        val f = file(uid); val stream = f.startWrite()
+        try { stream.write(d.toString().toByteArray()); f.finishWrite(stream) }
+        catch (e: Exception) { f.failWrite(stream); throw e }
+    }
+
     /** Streams this participant switched off. Everything else available is on by default. */
     fun optedOutStreams(uid: String): Set<String> = synchronized(lock) {
         val a = read(uid).optJSONArray("streamOptOut") ?: return@synchronized emptySet()
@@ -48,11 +60,11 @@ class ConsentPreferences(context: Context) {
         catch (e: Exception) { f.failWrite(stream); throw e }
     }
     companion object {
-        // v3 adds activity recognition, ambient light, battery/power, screen, network and
-        // foreground-app streams. Bumping the version deliberately invalidates v2 consent, so
-        // every participant re-consents before any of the new categories is recorded.
-        const val COLLECTION_VERSION = "background-phone-collection-v3"
-        const val EXPORT_VERSION = "automatic-firestore-export-v2"
+        // v4 (2026-11-18): study consent now also covers Health Connect health records, which are no
+        // longer optional. v3 added the device-context streams. Each bump requires re-consent.
+        const val COLLECTION_VERSION = "background-phone-collection-v6"
+        // v3 (2026-11-18): export consent moved to setup and now also covers health records.
+        const val EXPORT_VERSION = "automatic-firestore-export-v3"
         private val lock = Any()
     }
 }

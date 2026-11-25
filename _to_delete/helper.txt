@@ -1,0 +1,40 @@
+PAGE = 100  # batches per request; small pages avoid Firestore query timeouts on large documents
+
+
+def iter_batches(db, pid, hours):
+    """Yields the participant's batch documents page by page.
+    With hours > 0, only batches uploaded in that period (uses the uploadedAt field, app 1.5+).
+    With hours = 0, every batch, paged by document id."""
+    import time
+    from google.api_core import exceptions as gexc
+    from google.cloud.firestore_v1.field_path import FieldPath
+    try:
+        from google.cloud.firestore_v1 import FieldFilter
+    except ImportError:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+    col = db.collection("participants").document(pid).collection("batches")
+    if hours > 0:
+        # +1 h margin: a record can be uploaded up to ~10 min (or longer offline) after it was saved.
+        since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours + 1)
+        query = col.where(filter=FieldFilter("uploadedAt", ">=", since)).order_by("uploadedAt")
+    else:
+        query = col.order_by(FieldPath.document_id())
+    last = None
+    while True:
+        page = query.limit(PAGE)
+        if last is not None:
+            page = page.start_after(last)
+        for attempt in range(4):
+            try:
+                docs = list(page.stream())
+                break
+            except (gexc.ServiceUnavailable, gexc.DeadlineExceeded, gexc.InternalServerError):
+                if attempt == 3:
+                    raise
+                time.sleep(2 * (attempt + 1))
+        yield from docs
+        if len(docs) < PAGE:
+            return
+        last = docs[-1]
+
+

@@ -21,6 +21,7 @@ import com.example.healthdatacollector.collection.DeviceStateSources
 import com.example.healthdatacollector.collection.LocalCollector
 import com.example.healthdatacollector.collection.StreamRow
 import com.example.healthdatacollector.settings.ConsentPreferences
+import com.example.healthdatacollector.feature.permissions.PermissionsScreen
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,21 +38,23 @@ private val STREAM_GROUPS = listOf(
     StreamGroup(
         "Device context",
         "Low-rate signals describing the phone's state. They explain when sensing is interrupted; they are not health measurements.",
-        listOf("activity", "light", "battery", "screen", "network", "app_visibility")
+        listOf("activity", "light", "battery", "screen", "network", "app_visibility", "device_health", "app_runtime")
     )
 )
 
 private val STREAM_NOTES = mapOf(
-    "steps" to "Cumulative counter with baseline and reset handling, not a daily total.",
-    "location" to "Best permitted provider; reported accuracy is preserved.",
-    "accelerometer" to "Decimated to at most five saved samples per second.",
-    "gyroscope" to "Decimated to at most five saved samples per second.",
-    "activity" to "Detected activity from Play services, about once a minute.",
-    "light" to "Ambient illuminance in lux, at least once a minute.",
-    "battery" to "Level, charging, power-save mode and battery temperature.",
-    "screen" to "Screen on/off and lock state only. No screen contents are read.",
-    "network" to "Connection type only. No addresses, network names or traffic.",
-    "app_visibility" to "Pseudonymous identifier of the foreground app, never its name."
+    "steps" to "Cumulative counter, saved at most every 3 minutes; not a daily total.",
+    "location" to "Every 5 minutes (balanced power); every 10 min when the phone rests or the battery is low.",
+    "accelerometer" to "One summary per minute (mean and spread of movement); every 10 min when the phone rests.",
+    "gyroscope" to "One sample per second; one per 10 min when the phone rests.",
+    "activity" to "Detected activity from Play services, about every 3 minutes.",
+    "light" to "Ambient illuminance in lux, only while the screen is on.",
+    "battery" to "Every 3 minutes, plus plug/unplug and battery saver changes.",
+    "screen" to "Every 3 minutes plus each on/off/unlock. No screen contents are read.",
+    "network" to "Every 3 minutes plus each change. Connection type only, no traffic.",
+    "app_visibility" to "Pseudonymous identifier of the foreground app, never its name.",
+    "device_health" to "Overheating state, this app's CPU use and storage, free space; every 3 minutes.",
+    "app_runtime" to "Doze, standby bucket, battery saver and permission state; every 3 minutes and on change."
 )
 
 /** Distinguishes waiting, permission, unavailable and error states instead of styling them alike. */
@@ -72,11 +75,12 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
     val context = LocalContext.current
     var showPermissionsHealth by remember(uid) { mutableStateOf(false) }
     if (showPermissionsHealth) {
-        PermissionsHealthScreen(uid) { showPermissionsHealth = false }
+        PermissionsScreen(collector, uid, gating = false, onDone = { showPermissionsHealth = false }, onLogout = onLogout)
         return
     }
     val preferences = remember { ConsentPreferences(context.applicationContext) }
-    var consent by remember(uid) { mutableStateOf(preferences.collectionAllowed(uid)) }
+    // Consent is given and withdrawn on the Permissions page; the setup gate guarantees it here.
+    val consent = remember(uid) { preferences.collectionAllowed(uid) }
     var error by remember(uid) { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<String?>(null) }
     var starting by remember { mutableStateOf(false) }
@@ -197,28 +201,6 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
                 }
             }
 
-            // --------------------------------------------------------- consent
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                    Checkbox(checked = consent, onCheckedChange = { value ->
-                        if (!value) CollectionService.stop(context)
-                        try { preferences.saveCollection(uid, value); consent = value; error = null }
-                        catch (e: Exception) {
-                            consent = false; CollectionService.stop(context)
-                            error = "Could not save consent. Retry before closing the app."
-                        }
-                    })
-                    Column(Modifier.padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Collection consent", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "I agree to collection of the streams below, which are all switched on by default and which I can switch off individually at any time, continuing after I leave the app and with the screen off, with an ongoing notification and a Stop control. Device context may include battery and charging state, screen and lock state, network type, ambient light, detected physical activity, and which app is in the foreground recorded as a pseudonymous identifier rather than an app name. Continuous sensing can substantially increase battery use. Export requires separate consent.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
             // ----------------------------------------------------- primary action
             Button(
                 enabled = collector.running ||
@@ -241,7 +223,7 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
             ) { Text(if (collector.running) "Stop collection" else "Start background collection") }
 
             OutlinedButton(onClick = { showPermissionsHealth = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Permissions & Samsung Health")
+                Text("Permissions")
             }
 
             // --------------------------------------------------------- streams
@@ -327,10 +309,6 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) { HealthSensorRows(uid) }
-            }
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) { DirectWatchCard(uid) }
             }
 
             Text(

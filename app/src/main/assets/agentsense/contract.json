@@ -1,68 +1,27 @@
 {
-  "version": "1.0.0",
-  "status": "DRAFT - values to confirm with the study team",
+  "study_id": "agentsense-testbed", "version": 1,
+  "safety": {"pause_thermal_status": "SEVERE", "pause_temp_c": 42, "resume_temp_c": 38,
+             "backoff_min": [5, 10, 20]},
   "data_floors": {
-    "location": {
-      "max_interval_min": 15
-    },
-    "light": {
-      "max_interval_min": 15
-    },
-    "battery": {
-      "max_interval_min": 15
-    }
+    "location":      {"min_rate_min": 10, "allow_gating": true,  "allow_carry_forward": true},
+    "accelerometer": {"min_rate_min": 10, "allow_gating": true,  "allow_carry_forward": true},
+    "gyroscope":     {"min_rate_min": 10, "allow_gating": true,  "allow_carry_forward": true},
+    "activity":      {"min_rate_min": 10, "allow_gating": true,  "allow_carry_forward": true},
+    "app_usage":     {"min_rate_min": 10, "allow_gating": false, "allow_carry_forward": false},
+    "screen":        {"allow_gating": false}
   },
   "budgets": {
-    "participant_requests": {
-      "max_per_day": 3,
-      "min_gap_hours": 2,
-      "allowed_hours": [
-        9,
-        21
-      ],
-      "only_when_phone_in_use": true
-    },
-    "mobile_data_mb_per_day": 20,
-    "agent_battery_pct_per_day": 2,
-    "heat_defer_heavy_work_above_c": 40,
-    "offline_buffer_mb": 200
+    "battery_pct_per_day": 5, "alert_share": 0.10,
+    "notifications_per_day": 2, "request_gap_h": 2, "request_hours": ["09:00", "21:00"],
+    "upload_mb_per_day": 20
   },
   "consent": {
-    "agent_may": [
-      "restart_sensing",
-      "lower_sampling (never below floor)",
-      "restore_sampling",
-      "defer_uploads",
-      "flush_uploads",
-      "buffer_locally",
-      "reduce_gps_rate"
-    ],
-    "participant_must_approve": [
-      "request_battery_exemption",
-      "request_permission",
-      "request_location_on"
-    ],
-    "never": [
-      "change system settings",
-      "grant permissions",
-      "use evasion (diehard) techniques",
-      "read sensor values (timestamps only)"
-    ]
+    "silent_restart": true, "change_sampling": true, "gate_sensors": true,
+    "notify_user": true, "ask_user": true
   },
-  "verification_window_min": 15,
-  "server_outreach_after_silence_hours": 24,
-  "utility": {
-    "value_per_hour_of_data": 1.0,
-    "prices": {
-      "battery_pct": 1.0,
-      "mobile_data_mb": 0.05,
-      "heat": 1.0,
-      "participant_request": 2.0
-    }
-  },
-  "exploration": {
-    "holdback_probability": 0.1,
-    "only_when_uncertain": true,
-    "never_when_floor_at_risk": true
-  }
+  "value_per_hour": 1.0,
+  "prices": {"bat_per_mah": 0.01, "data_per_mb": 0.05, "heat_per_min_above_resume": 0.05,
+             "att_per_request": 0.5},
+  "night_window": {"start": "00:00", "end": "05:00", "learned": true},
+  "report": {"every_days": 7, "to": ["researcher"]}
 }

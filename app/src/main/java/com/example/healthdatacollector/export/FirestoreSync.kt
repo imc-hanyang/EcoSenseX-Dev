@@ -9,6 +9,7 @@ import com.example.healthdatacollector.background.*
 import com.example.healthdatacollector.settings.ConsentPreferences
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +23,8 @@ class FirestoreSync(private val context: Context) {
     private val auth = FirebaseAuth.getInstance()
     private val db = FirebaseFirestore.getInstance()
     private var owner: BoundSession? = null
+    /** True once enrollment is bound in this process (after reboot the service binds it itself). */
+    val bound: Boolean get() = owner != null
     val busy: Boolean get() = false // WorkManager owns execution; no separate UI upload loop.
     val status: String get() = SyncStatus.message
     var consent by mutableStateOf(false); private set
@@ -70,8 +73,8 @@ class FirestoreSync(private val context: Context) {
     }
     fun sealSession(sessionId: String) {
         if (sessionId.isNotEmpty() && File(state, "$sessionId.owner.json").exists()) {
+            // Sealed sessions wait for the scheduled upload (SyncJobs.UPLOAD_INTERVAL_MINUTES).
             atomic(File(state, "$sessionId.sealed"), "sealed")
-            SyncJobs.request(context)
         }
     }
     fun uploadCompleted() { SyncJobs.resume(context) }
@@ -114,10 +117,18 @@ class FirestoreSync(private val context: Context) {
                 chunk++
                 val ack = File(state, "$id.ack")
                 if (!ack.exists()) {
-                    if (sent >= 8 || !SessionGate.canExport(context, s) || !keepRunning()) return false
+                    // No per-run batch cap: a cap forced retry() with exponential back-off, so a
+                    // backlog drained ever more slowly. WorkManager's stop signal still bounds the run.
+                    if (!SessionGate.canExport(context, s) || !keepRunning()) return false
+                    // Upload time (server and phone clock) and the app/phone build, so delay
+                    // = uploadedAt - each sample's savedTimeUtcMillis, and data can be split by
+                    // app version or OS after updates.
                     val body = mapOf<String, Any?>("schemaVersion" to 2L, "payloadFormat" to "phone-raw-v1",
                         "uid" to s.uid, "pid" to s.pid, "sessionId" to sid,
-                        "n" to samples.size.toLong(), "samples" to samples.toList())
+                        "n" to samples.size.toLong(), "samples" to samples.toList(),
+                        "uploadedAt" to FieldValue.serverTimestamp(),
+                        "clientUploadTimeUtcMillis" to System.currentTimeMillis(),
+                        "device" to deviceInfo)
                     SyncStatus.set("Uploading saved batch ${sent + 1}; waiting for server acknowledgement…")
                     Tasks.await(db.collection("participants").document(s.pid).collection("batches").document(id).set(body),
                         20, TimeUnit.SECONDS)
@@ -190,7 +201,7 @@ class FirestoreSync(private val context: Context) {
          * permanent failure, so every stream LocalCollector can persist must have an entry.
          */
         val ADAPTERS = mapOf(
-            "accelerometer" to "accelerometer_raw",
+            "accelerometer" to "accelerometer_summary",
             "gyroscope" to "gyroscope_raw",
             "steps" to "phone_steps",
             "location" to "location",
@@ -200,7 +211,22 @@ class FirestoreSync(private val context: Context) {
             "screen" to "screen_state",
             "network" to "network_state",
             "app_visibility" to "app_visibility",
+            "device_health" to "device_health",
+            "app_runtime" to "app_runtime",
             "agent" to "agent_decision"
+        )
+    }
+
+    private val deviceInfo: Map<String, Any?> by lazy {
+        val pkg = try { context.packageManager.getPackageInfo(context.packageName, 0) } catch (_: Exception) { null }
+        mapOf(
+            "appVersionName" to (pkg?.versionName ?: ""),
+            "appVersionCode" to (pkg?.let { if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode else 0L } ?: 0L),
+            "manufacturer" to android.os.Build.MANUFACTURER,
+            "model" to android.os.Build.MODEL,
+            "androidRelease" to android.os.Build.VERSION.RELEASE,
+            "androidSdk" to android.os.Build.VERSION.SDK_INT.toLong(),
+            "securityPatch" to android.os.Build.VERSION.SECURITY_PATCH
         )
     }
 

@@ -68,12 +68,12 @@ class HealthExportWorker(c:Context,private val params:WorkerParameters):Coroutin
             val client=HealthImporter.client(applicationContext) ?: return@withLock Result.success()
             var written=0
             val initialGrants=client.permissionController.getGrantedPermissions()
-            val permitted=store.selected(s.uid).filter { HealthImporter.permission(it) in initialGrants }.toSet()
+            val permitted=HealthImporter.types(client).filter { HealthImporter.permission(it) in initialGrants }.map { it.key }.toSet()
             for(item in store.pending(s.uid,permitted)) {
                 if(isStopped||!SessionGate.canExport(applicationContext,s)||!store.enabled(s.uid)||!store.export(s.uid))break
-                if(item.type !in store.selected(s.uid))continue
+                val type=HealthTypes.find(item.type) ?: continue
                 val grants=client.permissionController.getGrantedPermissions()
-                if(HealthImporter.permission(item.type) !in grants)continue
+                if(HealthImporter.permission(type) !in grants)continue
                 val ref=FirebaseFirestore.getInstance().collection("participants").document(s.pid).collection("healthRecords").document(item.key)
                 withContext(Dispatchers.IO) {
                     if(item.delete)Tasks.await(ref.delete(),20,TimeUnit.SECONDS)
@@ -83,7 +83,7 @@ class HealthExportWorker(c:Context,private val params:WorkerParameters):Coroutin
                 written++
             }
             store.status(s.uid,"Health export: $written document(s) acknowledged; ${store.pendingCount(s.uid)} pending")
-            if(written==10 && store.pendingCount(s.uid)>0)Result.retry() else Result.success()
+            if(written==50 && store.pendingCount(s.uid)>0)Result.retry() else Result.success()
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception) {
             val firestore=generateSequence<Throwable>(e){it.cause}.filterIsInstance<FirebaseFirestoreException>().firstOrNull()

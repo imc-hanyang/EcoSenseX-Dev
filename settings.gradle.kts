@@ -25,5 +25,3 @@ dependencyResolutionManagement {
 rootProject.name = "HealthDataCollector"
 include(":app")
 
-// Direct watch heart-rate module
-include(":wear")

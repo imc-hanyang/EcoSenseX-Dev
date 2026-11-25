@@ -5,12 +5,14 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.example.healthdatacollector.background.BoundSession
+import com.example.healthdatacollector.settings.ConsentPreferences
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
 data class HealthPending(val key: String, val type: String, val version: Long, val delete: Boolean, val body: String)
 class HealthStore(c: Context): SQLiteOpenHelper(c, File(c.noBackupFilesDir, "samsung-health-import.sqlite").absolutePath, null, 2) {
+    private val appContext = c.applicationContext
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         db.execSQL("CREATE TABLE records (uid TEXT NOT NULL, k TEXT NOT NULL, type TEXT NOT NULL, rid TEXT NOT NULL, hash TEXT NOT NULL, version INTEGER NOT NULL, pending INTEGER NOT NULL, deleted INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(uid,k))")
@@ -21,22 +23,21 @@ class HealthStore(c: Context): SQLiteOpenHelper(c, File(c.noBackupFilesDir, "sam
     fun save(uid: String, key: String, value: String) {
         writableDatabase.insertWithOnConflict("settings", null, ContentValues().apply { put("k", "$uid:$key"); put("v", value) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
-    fun enabled(uid: String) = setting(uid, "import-consent-v1") == "yes"
-    fun export(uid: String) = setting(uid, "health-export-consent-v1") == "yes"
-    fun selected(uid: String): Set<String> = setting(uid, "selected")?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
-    fun choose(uid: String, values: Set<String>) = save(uid, "selected", values.sorted().joinToString(","))
+    /** Health records are part of the study: imported under study consent, exported under export consent. */
+    fun enabled(uid: String) = ConsentPreferences(appContext).collectionAllowed(uid)
+    fun export(uid: String) = ConsentPreferences(appContext).exportAllowed(uid)
     fun token(uid: String, type: String) = setting(uid, "token:$type")
     fun token(uid: String, type: String, value: String) = save(uid, "token:$type", value)
     fun pending(uid: String, allowed: Set<String>): List<HealthPending> {
         if(allowed.isEmpty())return emptyList()
         val placeholders=allowed.joinToString(","){"?"}
-        return readableDatabase.rawQuery("SELECT k,type,version,deleted,body FROM records WHERE uid=? AND pending=1 AND type IN ($placeholders) ORDER BY version,k LIMIT 10", (listOf(uid)+allowed.toList()).toTypedArray()).use { q ->
+        return readableDatabase.rawQuery("SELECT k,type,version,deleted,body FROM records WHERE uid=? AND pending=1 AND type IN ($placeholders) ORDER BY version,k LIMIT 50", (listOf(uid)+allowed.toList()).toTypedArray()).use { q ->
             buildList { while(q.moveToNext()) add(HealthPending(q.getString(0),q.getString(1),q.getLong(2),q.getInt(3)==1,q.getString(4))) }
         }
     }
     fun pendingCount(uid: String): Long = readableDatabase.rawQuery("SELECT count(*) FROM records WHERE uid=? AND pending=1",arrayOf(uid)).use { it.moveToFirst();it.getLong(0) }
     fun acknowledge(uid: String, item: HealthPending) {
-        writableDatabase.execSQL("UPDATE records SET pending=0,body='' WHERE uid=? AND k=? AND version=?", arrayOf(uid,item.key,item.version))
+        writableDatabase.execSQL("UPDATE records SET pending=0,body='' WHERE uid=? AND k=? AND version=?", arrayOf<Any>(uid,item.key,item.version))
     }
     fun status(uid: String, message: String) = save(uid,"status",message)
     fun status(uid: String) = setting(uid,"status") ?: "Health import not started"
@@ -45,32 +46,20 @@ class HealthStore(c: Context): SQLiteOpenHelper(c, File(c.noBackupFilesDir, "sam
         db.execSQL("CREATE INDEX IF NOT EXISTS health_preview_latest ON health_preview(uid,type,at)")
     }
     private fun stagePreview(db: SQLiteDatabase, uid: String, key: String, type: String, rid: String, body: JSONObject) {
-        val d=body.getJSONObject("data")
-        var at=body.getLong("endUtcMillis")
-        val summary: String = when(type) {
-            "heart_rate" -> {
-                val samples=d.optJSONArray("samples")
-                var latest: JSONObject?=null
-                if(samples!=null) for(i in 0 until samples.length()) {
-                    val item=samples.getJSONObject(i)
-                    if(latest==null || item.getLong("timeUtcMillis")>latest!!.getLong("timeUtcMillis")) latest=item
-                }
-                val sample=latest
-                if(sample==null) {
-                    db.delete("health_preview","uid=? AND k=?",arrayOf(uid,key));return
-                }
-                at=sample.getLong("timeUtcMillis")
-                "${sample.getLong("bpm")} bpm"
-            }
-            "steps" -> "${d.getLong("count")} steps in source interval ${java.time.Instant.ofEpochMilli(body.getLong("startUtcMillis"))} – ${java.time.Instant.ofEpochMilli(at)} (not a daily total)"
-            "sleep" -> "Sleep session ${java.time.Instant.ofEpochMilli(body.getLong("startUtcMillis"))} – ${java.time.Instant.ofEpochMilli(at)} (session interval, not calculated time asleep)"
-            "exercise" -> "Exercise type ${d.getInt("exerciseType")}; session ended ${java.time.Instant.ofEpochMilli(at)}"
-            else -> return
-        }
+        // Long series are split into parts; the last part carries the newest samples.
+        if (body.optInt("part", 0) != body.optInt("partCount", 1) - 1) return
+        val data = body.getJSONObject("data")
+        var at = body.getLong("endUtcMillis")
+        data.optJSONArray("samples")?.let { a -> if (a.length() > 0) a.optJSONObject(a.length() - 1)?.let { at = it.optLong("time", at) } }
         db.insertWithOnConflict("health_preview",null,ContentValues().apply {
-            put("uid",uid);put("k",key);put("type",type);put("rid",rid);put("at",at);put("summary",summary)
+            put("uid",uid);put("k",key);put("type",type);put("rid",rid);put("at",at);put("summary",HealthRecordEncoder.summary(type, data))
         },SQLiteDatabase.CONFLICT_REPLACE)
     }
+    /** Newest imported record per type, for the dashboard. */
+    fun latest(uid: String): List<Triple<String, Long, String>> =
+        readableDatabase.rawQuery("SELECT type,MAX(at),summary FROM health_preview WHERE uid=? GROUP BY type ORDER BY type", arrayOf(uid)).use { q ->
+            buildList { while (q.moveToNext()) add(Triple(q.getString(0), q.getLong(1), q.getString(2))) }
+        }
     fun previewLines(uid: String, allowed: Set<String>): List<String> = allowed.sorted().map { type ->
         readableDatabase.rawQuery("SELECT at,summary FROM health_preview WHERE uid=? AND type=? ORDER BY at DESC LIMIT 1",arrayOf(uid,type)).use { q ->
             if(q.moveToFirst()) "$type: ${q.getString(1)}\nMeasurement/session time: ${java.time.Instant.ofEpochMilli(q.getLong(0))}"

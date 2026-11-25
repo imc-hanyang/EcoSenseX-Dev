@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.healthdatacollector"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 6
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -25,6 +25,8 @@ android {
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Health Connect records are read by reflection (HealthRecordEncoder).
+                keepRules { files.add(file("proguard-rules.pro")) }
             }
         }
     }
@@ -38,7 +40,6 @@ android {
 }
 
 dependencies {
-    implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // Detected-activity stream (h_streams_now member; "stationary" situation in the action map).
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.work:work-runtime-ktx:2.11.1")
@@ -63,8 +64,5 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)
-    implementation("androidx.credentials:credentials:1.3.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("androidx.health.connect:connect-client:1.1.0")
 }
