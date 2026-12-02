@@ -1,13 +1,13 @@
 # Project Configuration
 
-ANCHORDataCollector 2.1 (versionCode 7). Design: ARCHITECTURE.md. Sign-in and Firebase Authentication: AUTHENTICATION.md.
+EcoSenseX 2.2 (versionCode 8). Design: ARCHITECTURE.md. Sign-in and Firebase Authentication: AUTHENTICATION.md.
 
 ## 1. Identity
 
 | Item | Value |
 |---|---|
-| Product name | ANCHORDataCollector (agent: ANCHOR) |
-| Gradle root project | `ANCHORDataCollector` (repository folder: `HealthDataCollector`) |
+| Product name | EcoSenseX (app and agent) |
+| Gradle root project | `EcoSenseX` (repository folder: `HealthDataCollector`) |
 | Modules | `:app` |
 | Application ID / namespace | `com.example.healthdatacollector` |
 | Firebase project | `datacollectorapp-d01b3` (`.firebaserc`, `app/google-services.json`) |
@@ -167,7 +167,7 @@ firebase deploy --only functions
 | Health types | `health/HealthRecordEncoder.kt` (`HealthTypes`) | 35 types; `INCLUDE_REPRODUCTIVE_HEALTH = false` (enabling also needs the manifest permissions) |
 | Raw package names | `DeviceStateSources.RECORD_RAW_PACKAGE_NAMES` | `false` |
 | Stream adapters | `FirestoreSync.ADAPTERS` | Every persisted stream needs an entry |
-| Agent test setting | Hidden screen (tap the ANCHOR logo 7×), stored per phone | 5 |
+| Agent test setting | Hidden screen (tap the agent logo 7×), stored per phone | 5 |
 | Help documents | `app/src/main/assets/assistant/approved_docs.json` and `functions/approved_docs.json` | Keep both identical; redeploy the function after changes |
 | Help-desk rules | `assistant/HelpTriage.kt` and `functions/rules.js` | Keep both identical; tests in both |
 
@@ -178,8 +178,8 @@ Setup once: `python3 -m venv ~/.venvs/hdc && source ~/.venvs/hdc/bin/activate &&
 | Script | Purpose | Example |
 |---|---|---|
 | `check_device_health.py` | Latest device-health samples (temperature, CPU, storage) | `--pid 10 --hours 6` |
-| `check_agent.py` | ANCHOR event timeline and summary | `--pid 10 --hours 24 --actions-only` |
-| `compare_agent.py` | Before vs after ANCHOR (battery, CPU, data usage; `--full` for all groups) for one participant, a re-enrolled phone, or all participants with a Markdown/PDF/CSV report | `--all --pairs 24:25,13:26 --pdf agent_report.pdf` |
+| `check_agent.py` | Agent event timeline and summary | `--pid 10 --hours 24 --actions-only` |
+| `compare_agent.py` | Before vs after the agent (battery, CPU, data usage; `--full` for all groups) for one participant, a re-enrolled phone, or all participants with a Markdown/PDF/CSV report | `--all --pairs 24:25,13:26 --pdf agent_report.pdf` |
 | `export_data.py` | Full download of participants' data (JSONL per stream, optional CSV, manifest); resumable | `--pids 10,19,22 --csv` |
 
 Generated reports and `data_export/` contain participant data. Keep them out of git.

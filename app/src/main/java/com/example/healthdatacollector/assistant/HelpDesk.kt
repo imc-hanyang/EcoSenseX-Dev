@@ -32,7 +32,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * ANCHOR assistant on the phone (implementation guide for Sam, 2026-11-25).
+ * EcoSenseX assistant on the phone (implementation guide for Sam, 2026-11-25).
  *
  * Tier 1 (instant "Why?") and Tier 3 (KakaoTalk hand-off) always work. Tier 2 follows the study's
  * assistantMode: "api" (default) sends the question to the Cloud Function `answerHelpQuestion`,

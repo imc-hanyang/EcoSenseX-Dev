@@ -30,7 +30,7 @@ fun DebugDialog(onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.9f), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ANCHOR testbed", style = MaterialTheme.typography.titleLarge)
+                Text("EcoSenseX testbed", style = MaterialTheme.typography.titleLarge)
                 Text(ui.versions.ifEmpty { "Agent not running (start collection)." }, style = MaterialTheme.typography.bodySmall)
                 Text("Setting", style = MaterialTheme.typography.titleSmall)
                 (0..5).forEach { s ->

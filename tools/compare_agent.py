@@ -1,7 +1,7 @@
 """
-Compare phone health and data collection BEFORE vs AFTER an ANCHOR switch, for one participant.
+Compare phone health and data collection BEFORE vs AFTER an EcoSenseX switch, for one participant.
 Switch used (choose with --switch):
-  install  (default) ANCHOR v2 / app 2.x started on the phone: before vs after the agent
+  install  (default) EcoSenseX v2 / app 2.x started on the phone: before vs after the agent
   setting  test setting changed on the debug screen (e.g. 1 -> 5)
   v1       v1 agent SHADOW -> FULL
   any      the latest of the above
@@ -183,7 +183,7 @@ def find_split(samples, kind="any"):
         earliest = min((s["t"] for s, _ in samples if s["t"]), default=None)
         # Only a switch if the phone was already collecting before v2 started.
         if first_v2 is not None and earliest is not None and first_v2 - earliest >= 3_600_000:
-            cands.append((first_v2, "ANCHOR v2 installed"))
+            cands.append((first_v2, "EcoSenseX v2 installed"))
         # Fallback: the app version in the uploads changed to 2.x (works even if the agent wrote nothing).
         vers = getattr(load, "versions", {})
         major = lambda v: int(v.split(".")[0]) if v.split(".")[0].isdigit() else 0
@@ -566,7 +566,7 @@ def compare_single(db, pid, a, now_ms, span):
                 hint = "\nThe agent was already running in the oldest data searched: this phone has no data from before v2."
             elif any(v.startswith("2") for v in vers) and "v2" not in label:
                 hint = ("\nThe phone uploads app 2.x but no v2 agent records: the agent is not running. "
-                        "Open the app: the ANCHOR card shows why (e.g. 'ANCHOR could not start'), "
+                        "Open the app: the EcoSenseX card shows why (e.g. 'EcoSenseX could not start'), "
                         "and recording must be on (Start).")
             elif vers and not any(v.startswith("2") for v in vers):
                 hint = "\nNo upload from app 2.x yet: the phone still runs the old version, or 2.x data is not uploaded yet (Sync now)."
@@ -704,7 +704,7 @@ def md_num(v):
 
 def write_markdown(path, results, skipped, agg, a):
     L = []
-    L.append("# ANCHOR: before vs after the agent, all participants\n")
+    L.append("# EcoSenseX: before vs after the agent, all participants\n")
     L.append(f"Generated {dt.datetime.now(LOCAL).strftime('%Y-%m-%d %H:%M')} · each period {a.days:g} day(s) · "
              f"switch kind: {a.switch} · searched the last {a.lookback:g} days\n")
     L.append(f"**{len(results)} participants compared**, {len(skipped)} skipped. Averages give each participant equal "
@@ -760,7 +760,7 @@ def write_pdf(path, results, skipped, agg, a):
     st = getSampleStyleSheet()
     small = st["BodyText"].clone("small", fontSize=7.5, leading=9)
     doc = SimpleDocTemplate(path, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
-                            topMargin=12 * mm, bottomMargin=12 * mm, title="ANCHOR before vs after")
+                            topMargin=12 * mm, bottomMargin=12 * mm, title="EcoSenseX before vs after")
     # Built-in PDF fonts lack arrows and ≥: swap them for ASCII.
     ascii_ = lambda t: str(t).replace("→", "->").replace("≥", ">=").replace("↑ / ↓", "up / down")
     P = lambda t, s=small: Paragraph(ascii_(t).replace("&", "&amp;").replace("<", "&lt;"), s)
@@ -774,7 +774,7 @@ def write_pdf(path, results, skipped, agg, a):
         t.setStyle(TableStyle(style))
         return t
 
-    flow = [Paragraph("ANCHOR: before vs after the agent, all participants", st["Title"]),
+    flow = [Paragraph("EcoSenseX: before vs after the agent, all participants", st["Title"]),
             P(f"Generated {dt.datetime.now(LOCAL).strftime('%Y-%m-%d %H:%M')} · each period {a.days:g} day(s) · switch kind: "
               f"{a.switch} · {len(results)} participants compared, {len(skipped)} skipped. Averages give each participant "
               "equal weight. Before/after is confounded (phone use, charging, time of day, the app update): treat "

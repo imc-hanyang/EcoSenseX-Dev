@@ -203,7 +203,7 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ANCHORDataCollector") },
+                title = { Text("EcoSenseX") },
                 actions = {
                     TextButton(onClick = { helpEntry = "menu"; helpIssue = HelpDesk.currentIssue(context) ?: "general"; showHelp = true }) { Text("Help") }
                     TextButton(onClick = onLogout) { Text("Logout") }

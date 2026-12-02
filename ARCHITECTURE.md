@@ -1,8 +1,8 @@
 # Architecture
 
-ANCHORDataCollector 2.1 (versionCode 7). The source code is the authority; this document describes it.
+EcoSenseX 2.2 (versionCode 8). The source code is the authority; this document describes it.
 
-**Naming.** The app was formerly "Health Data Collector" and the agent "AgentSense". Some technical identifiers keep the old names so that updates install over earlier versions and existing data stays compatible:
+**Naming.** The app and its agent are both called EcoSenseX (formerly ANCHORDataCollector / ANCHOR, and before that Health Data Collector / AgentSense). Some technical identifiers keep the old names so that updates install over earlier versions and existing data stays compatible:
 
 - the application ID and package `com.example.healthdatacollector`
 - the Firestore study ID `agentsense-testbed`
@@ -18,7 +18,7 @@ The app supports consent-based passive sensing in longitudinal studies. It:
 - keeps everything on the phone until the server acknowledges it
 - uploads under the participant's study code
 
-The ANCHOR agent keeps collection running within a study contract. A help desk supports participants.
+The EcoSenseX agent keeps collection running within a study contract. A help desk supports participants.
 
 ## 2. Design principles
 
@@ -33,7 +33,7 @@ The ANCHOR agent keeps collection running within a study contract. A help desk s
 ```text
 MainActivity (sign-in, enrollment, routing)
   └─ ParticipantHome ── setup gate (consent + permissions) ─► DashboardScreen
-                                                               ├─ streams, Start/Stop, storage, upload, health, ANCHOR card
+                                                               ├─ streams, Start/Stop, storage, upload, health, agent card
                                                                └─ Help (assistant)
 CollectionService (foreground service, 5 s tick)
   ├─► LocalCollector (single writer)
@@ -41,7 +41,7 @@ CollectionService (foreground service, 5 s tick)
   │     ├─ FusedLocationProvider: location
   │     ├─ ActivitySource: activity recognition + activity transitions
   │     └─ DeviceStateSources: light, battery, screen, network, foreground app, device health, app runtime
-  │            persist() ─► collection/{session}.jsonl (append, fsync) ─► observer ─► ANCHOR
+  │            persist() ─► collection/{session}.jsonl (append, fsync) ─► observer ─► the agent
   ├─► AgentRuntime ─► AgentCore (contract shield, rules, arbiter, controller, carry-forward, 6-hour forecaster)
   │                    ├─ SamplingPolicy ─► LocalCollector.applyPolicy
   │                    ├─ UploadGate, participant requests (notifications)
@@ -61,11 +61,11 @@ The UI observes runtime and persisted state; composables never own the recording
 |---|---|
 | `feature/auth` | Email/password sign-in, sign-up, password reset; enrollment transaction |
 | `feature/permissions` | Requirements, setup gate and permissions page, `ParticipantHome` |
-| `feature/dashboard` | Dashboard, stream rows with purpose ("?") dialogs, storage, upload panel, Health Connect panel, ANCHOR card |
+| `feature/dashboard` | Dashboard, stream rows with purpose ("?") dialogs, storage, upload panel, Health Connect panel, agent card |
 | `feature/help` | Help screen and "still stuck?" banner |
 | `feature/debug` | Hidden study-team screen (test setting, device tier, marks, timing loop) |
 | `assistant` | Help-desk logic: instant explanations, on-phone checks, question records, KakaoTalk hand-off |
-| `agent` | ANCHOR: contract, rule pack, arbiter, controller, carry-forward, core loop, Android runtime; `agent/forecast` 6-hour gap forecaster |
+| `agent` | EcoSenseX agent: contract, rule pack, arbiter, controller, carry-forward, core loop, Android runtime; `agent/forecast` 6-hour gap forecaster |
 | `background` | `CollectionService`, `CollectionRuntime`, `SessionGate`, `SyncJobs` + `UploadWorker`, `WatchdogWorker` |
 | `collection` | `LocalCollector`, `SamplingPolicy`, `DeviceStateSources`, `ActivitySource` |
 | `export` | `FirestoreSync`: session ownership, sealing, batch upload, stream adapters |
@@ -74,7 +74,7 @@ The UI observes runtime and persisted state; composables never own the recording
 
 ## 5. Phone streams
 
-Rates are for Full mode. ANCHOR slows streams in its Idle, Sleep and low-battery modes (§11), never below the contract's floors.
+Rates are for Full mode. The agent slows streams in its Idle, Sleep and low-battery modes (§11), never below the contract's floors.
 
 | Stream (Firestore name) | Source | Rate | Permission | Values |
 |---|---|---|---|---|
@@ -90,7 +90,7 @@ Rates are for Full mode. ANCHOR slows streams in its Idle, Sleep and low-battery
 | app_visibility (`app_visibility`) | UsageStatsManager | Every 10 min | Usage access | Salted SHA-256 of the foreground package, app category, own-app flag |
 | device_health (`device_health`) | Thermal API, process CPU time, storage stats | Thermal changes + every 10 min; storage every 15 min | — | Thermal status and headroom, battery temperature, overheating flag, this app's CPU %, app and unsent-data size, phone free/total storage |
 | app_runtime (`app_runtime`) | PowerManager, UsageStatsManager, permission checks, exit info | Changes (checked every 5 s) + every 10 min | — | Doze, battery saver, optimisation exemption, standby bucket, each permission, location services; first sample per process: start, uptime, previous exit reason (Android 11+) |
-| agent (`agent_decision`) | ANCHOR | Events (§11) | — | Decisions, actions, modes, forecasts, budgets, help-desk events |
+| agent (`agent_decision`) | Agent | Events (§11) | — | Decisions, actions, modes, forecasts, budgets, help-desk events |
 
 - **Setup gate.** After sign-in, only the setup screen is shown until every requirement is met: study consent, upload consent, health data, location (precise, all the time, services on), physical activity, notifications, usage access, unrestricted battery. Consents are given and withdrawn only here. A stream permission can be declined by opting out of that stream. Revoking a permission in Settings brings the setup screen back.
 - **Default-on.** Every available stream the participant has not opted out of is on. Opt-outs are stored per account.
@@ -135,7 +135,7 @@ Session sealed (every 60 s)
 - **Batch metadata.** `uploadedAt` (server time), `clientUploadTimeUtcMillis`, and `device` (app version name/code, manufacturer, model, Android release/SDK, security patch). Upload delay = `uploadedAt` − `savedTimeUtcMillis`.
 - **Adapters.** Every persisted stream must have an entry in `FirestoreSync.ADAPTERS`. A missing adapter is a permanent failure.
 - **Errors.** Transient errors retry with exponential back-off. Permanent errors (permission denied, invalid argument, unauthenticated, malformed data) block automatic upload until "Sync now".
-- **Wi-Fi / charging gate.** In low-battery mode, or once the contract's daily upload budget (20 MB) is used, ANCHOR defers uploads until Wi-Fi or charging. "Sync now" overrides the gate.
+- **Wi-Fi / charging gate.** In low-battery mode, or once the contract's daily upload budget (20 MB) is used, the agent defers uploads until Wi-Fi or charging. "Sync now" overrides the gate.
 - **Reconnect notice.** After ≥ 10 min offline with data waiting, a quiet "Back online: uploading saved data" notification appears, at most once every 3 hours.
 - Health records upload through their own worker (up to 50 documents per run) under the same consent.
 
@@ -159,7 +159,7 @@ The dashboard shows:
 
 - recording state and Start/Stop
 - stream cards (phone sensors, device context) with status, last value and a purpose dialog
-- the ANCHOR card (mode, battery saving, cooling, forecast, last decision)
+- the agent card (mode, battery saving, cooling, forecast, last decision)
 - local storage against the cap
 - upload status with "Sync now"
 - Health Connect records
@@ -167,7 +167,7 @@ The dashboard shows:
 
 Values are never invented; streams without data say so.
 
-## 11. ANCHOR agent
+## 11. EcoSenseX agent
 
 **Package.** `assets/agentsense/`:
 
@@ -209,7 +209,7 @@ A newer contract can be published in Firestore (`contracts/{study_id}`, field `j
 
 **Health actions.** Restart the service, re-register a sensor, request the battery-optimisation exemption, request a missing permission, or remind the participant to open the app. Requests are notifications with a "Why?" button (§12). A `WatchdogWorker` restarts the service silently if its heartbeat is older than 45 min, at most 3 times an hour, then shows a notification.
 
-**Test settings** (hidden screen: tap the ANCHOR logo 7 times). Participants stay on 5.
+**Test settings** (hidden screen: tap the agent logo 7 times). Participants stay on 5.
 
 | Setting | Runs |
 |---|---|

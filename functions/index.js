@@ -1,6 +1,6 @@
 'use strict';
 /**
- * ANCHOR assistant, Tier 2 (implementation guide for Sam; Gemini API mode, 2026-11-25).
+ * EcoSenseX assistant, Tier 2 (implementation guide for Sam; Gemini API mode, 2026-11-25).
  *
  * The app writes participants/{pid}/helpQuestions/{qid} with status "pending". This function
  * runs the required checks in order, asks the model only when every check passes, and writes the

@@ -124,7 +124,7 @@ object ParticipantRequests {
             if (offer) HelpDesk.markOffered(c, kind, "notification")
             true
         } catch (e: Exception) {
-            android.util.Log.w("ANCHOR", "Participant request not shown", e)
+            android.util.Log.w("EcoSenseX", "Participant request not shown", e)
             false
         }
     }
@@ -252,7 +252,7 @@ private class AndroidEffects(
     override fun save(state: JSONObject) {
         val text = state.toString()
         io.execute { try { writeAtomic(AgentRuntime.stateFile(c), text) } catch (e: Exception) {
-            android.util.Log.e("ANCHOR", "Could not save agent state", e)
+            android.util.Log.e("EcoSenseX", "Could not save agent state", e)
         } }
     }
 }
@@ -315,7 +315,7 @@ object AgentRuntime {
         AgentState2.fromJson(JSONObject(AtomicFile(stateFile(c)).openRead().bufferedReader().use { it.readText() }))
     } catch (_: java.io.FileNotFoundException) { AgentState2() }
     catch (e: Exception) {
-        android.util.Log.e("ANCHOR", "Agent state unreadable; starting from priors", e)
+        android.util.Log.e("EcoSenseX", "Agent state unreadable; starting from priors", e)
         AgentState2()
     }
 
@@ -332,8 +332,8 @@ object AgentRuntime {
             AgentCore(pack, loadContract(app), model, loadState(app), AndroidEnv(app, collector), effects,
                 AgentPrefs.setting(app), AgentPrefs.tier(app)).also { holder = it }
         } catch (e: Exception) {
-            android.util.Log.e("ANCHOR", "Agent could not be created", e)
-            problem = "ANCHOR could not start (${e.javaClass.simpleName}). Collection continues without the agent."
+            android.util.Log.e("EcoSenseX", "Agent could not be created", e)
+            problem = "EcoSenseX could not start (${e.javaClass.simpleName}). Collection continues without the agent."
             return
         }
         a.onUi = { ui = it }
@@ -351,7 +351,7 @@ object AgentRuntime {
         collector.observer = null
         collectorRef = null
         effectsRef?.movementWatch(false)
-        core?.let { try { it.stop() } catch (e: Exception) { android.util.Log.w("ANCHOR", "Agent stop failed", e) } }
+        core?.let { try { it.stop() } catch (e: Exception) { android.util.Log.w("EcoSenseX", "Agent stop failed", e) } }
         core = null
     }
 
@@ -374,7 +374,7 @@ object AgentRuntime {
     }
 
     private fun fail(where: String, e: Exception) {
-        android.util.Log.e("ANCHOR", "Agent $where failed; agent paused for this run", e)
+        android.util.Log.e("EcoSenseX", "Agent $where failed; agent paused for this run", e)
         problem = "Agent $where failed (${e.javaClass.simpleName}); agent paused until collection restarts. Collection continues."
         effectsRef?.movementWatch(false)
         collectorRef?.let { it.observer = null; it.applyPolicy(SamplingPolicy.Full) }

@@ -8,7 +8,7 @@ package com.example.healthdatacollector.assistant
 object WhyTemplates {
     data class Why(val stopped: String, val todo: String)
 
-    private const val APP = "ANCHORDataCollector"
+    private const val APP = "EcoSenseX"
 
     private val EN = mapOf(
         "perm_location" to Why("Location access is off, so the study can't record where you move.",

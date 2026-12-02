@@ -87,7 +87,7 @@ class HelpTriageTest {
 
     @Test fun displayIsNotPayAndAppNameIsNotHealth() {
         assertEquals(null, HelpRules.personTopic("The display turns off"))
-        assertEquals(null, HelpRules.personTopic("ANCHORDataCollector stopped"))
+        assertEquals(null, HelpRules.personTopic("EcoSenseX stopped"))
         assertEquals("ko", HelpRules.language("위치 켜기")); assertEquals("en", HelpRules.language("location"))
     }
 

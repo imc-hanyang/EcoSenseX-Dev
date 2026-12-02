@@ -29,7 +29,7 @@ MainActivity AuthStateListener → enrollment (participant ID) → setup gate �
 1. Authentication → Sign-in method: enable **Email/Password** and leave "Email link" off.
 2. Keep **email enumeration protection** on. Wrong email and wrong password then return the same error, and the app shows one message for both.
 3. Optionally set a password policy. The app enforces at least 8 characters and shows Firebase's reason when a policy rejects a password.
-4. Customise the password-reset email template (Templates → Password reset) with the study name (ANCHORDataCollector) and contact.
+4. Customise the password-reset email template (Templates → Password reset) with the study name (EcoSenseX) and contact.
 5. In Firestore, create `enrollmentCounters/participants` with `lastAssigned` set to the last ID already used (0 for a new study).
 
 `app/google-services.json` identifies the Firebase app. SHA fingerprints are not needed for email sign-in.

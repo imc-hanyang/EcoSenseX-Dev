@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// ANCHORDataCollector — Firestore rules (2026-11-18)
+// EcoSenseX — Firestore rules (2026-11-18)
 // Participants can only create their own enrollment and write their own data.
 // Nobody can read data from the app; researchers read in the console or with the Admin SDK
 // (both bypass these rules).
@@ -104,7 +104,7 @@ service cloud.firestore {
       }
     }
 
-    // ANCHOR v2: study contract, read by the app at start (edited by the team in the console).
+    // Agent v2: study contract, read by the app at start (edited by the team in the console).
     match /contracts/{studyId} {
       allow read: if request.auth != null;
       allow write: if false;

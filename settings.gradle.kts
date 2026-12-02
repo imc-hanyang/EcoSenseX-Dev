@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ANCHORDataCollector"
+rootProject.name = "EcoSenseX"
 include(":app")
 

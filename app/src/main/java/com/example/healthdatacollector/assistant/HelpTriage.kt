@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * ANCHOR assistant, Tier 2 server logic run on the phone in SHADOW mode (2026-11-25).
+ * EcoSenseX assistant, Tier 2 server logic run on the phone in SHADOW mode (2026-11-25).
  *
  * There is no model yet, so every question is handed to the study team on KakaoTalk. The checks
  * still run in the order of the implementation guide and record what the assistant WOULD have

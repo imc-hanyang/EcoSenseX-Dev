@@ -1,6 +1,6 @@
 'use strict';
 /**
- * ANCHOR assistant — server checks 1–5 (implementation guide, "required order of checks").
+ * EcoSenseX assistant — server checks 1–5 (implementation guide, "required order of checks").
  * Kept identical to the app's HelpRules.kt (the app runs the same checks offline first).
  * Every "no" is a hand-off to the study team on KakaoTalk.
  */

@@ -28,3 +28,5 @@ app/release/
 *.aab
 **/service-account*.json
 functions/.secret.local
+# Files the Claude desktop app drops into the project
+Claude outputs/

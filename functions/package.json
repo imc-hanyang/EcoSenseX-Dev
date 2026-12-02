@@ -1,6 +1,6 @@
 {
-  "name": "anchor-assistant-functions",
-  "description": "ANCHOR assistant Tier 2: rule checks, document retrieval and Gemini answers for participant help questions",
+  "name": "ecosensex-assistant-functions",
+  "description": "EcoSenseX assistant Tier 2: rule checks, document retrieval and Gemini answers for participant help questions",
   "private": true,
   "main": "index.js",
   "engines": { "node": "22" },

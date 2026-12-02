@@ -10,7 +10,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Carry-forward (ANCHOR v2 Carry-forward spec). While Idle or Sleep, the last real value of a
+ * Carry-forward (EcoSenseX v2 Carry-forward spec). While Idle or Sleep, the last real value of a
  * gated stream stands for the minutes between its 10-minute real samples. A carried value is valid
  * for at most 10 min after the last real sample, so a dead app still shows up as a real gap.
  * Pure; AgentCore feeds it real samples, triggers and ticks, and logs the events it returns.

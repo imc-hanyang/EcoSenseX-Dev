@@ -49,7 +49,7 @@ class LocalCollector(private val context: Context) : SensorEventListener {
         .put("utcMillis", System.currentTimeMillis())
     private var closed = false
     /**
-     * ANCHOR observation hook, main thread: every saved observation's stream id, values and
+     * EcoSenseX observation hook, main thread: every saved observation's stream id, values and
      * event time (v2 needs values for carry-forward comparisons and mode triggers).
      */
     var observer: ((String, JSONObject, Long) -> Unit)? = null
@@ -271,7 +271,7 @@ class LocalCollector(private val context: Context) : SensorEventListener {
             System.currentTimeMillis(), sample.quality)
     }
 
-    /** ANCHOR restart_sensing: re-register silent sources that are selected and running. */
+    /** EcoSenseX restart_sensing: re-register silent sources that are selected and running. */
     fun restartStreams(ids: List<String>) {
         if (closed || !running) return
         ids.filter { id -> rows.any { it.id == id && it.enabled } }.forEach { id ->
@@ -281,7 +281,7 @@ class LocalCollector(private val context: Context) : SensorEventListener {
     }
 
     /**
-     * ANCHOR v2 controller: switch to another sampling policy. Only the streams whose
+     * EcoSenseX v2 controller: switch to another sampling policy. Only the streams whose
      * settings changed are re-registered; paused streams stop until a later policy resumes them.
      */
     fun applyPolicy(next: SamplingPolicy) {
@@ -484,7 +484,7 @@ class LocalCollector(private val context: Context) : SensorEventListener {
         const val STORAGE_LIMIT_BYTES = 1024L * 1024 * 1024
         private const val RESCAN_EVERY = 500
         const val AGENT_STREAM = "agent"
-        /* Rates come from SamplingPolicy (ANCHOR v2, 2026-11-25). Steps stay event-driven,
+        /* Rates come from SamplingPolicy (EcoSenseX v2, 2026-11-25). Steps stay event-driven,
          * saved at most every 3 minutes (the counter is cumulative, so nothing is lost). */
         private const val STEP_INTERVAL_NANOS = 180_000_000_000L
     }
