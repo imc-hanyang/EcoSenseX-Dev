@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// HealthDataCollector — Firestore rules (2026-11-18)
+// ANCHORDataCollector — Firestore rules (2026-11-18)
 // Participants can only create their own enrollment and write their own data.
 // Nobody can read data from the app; researchers read in the console or with the Admin SDK
 // (both bypass these rules).
@@ -76,13 +76,48 @@ service cloud.firestore {
           && request.resource.data.data is map;
         allow delete: if owns(pid);
       }
+
+      // ------------------------------------------------------- assistant questions
+      // The participant creates and reads only their own questions. The app can never mark a
+      // question answered: only the server (Cloud Function answerHelpQuestion, Admin SDK) writes
+      // status/answer. The app creates "pending" (for the server) or "escalated" (handed off on the
+      // phone), and may only add its "Was this helpful?" feedback to an answered question.
+      // Set a TTL policy on field expireAt in the console.
+      match /helpQuestions/{qid} {
+        allow read: if owns(pid);
+        allow create: if owns(pid)
+          && request.resource.data.keys().hasOnly(['question', 'language', 'phoneModel', 'androidVersion', 'sdk', 'issue',
+                                                   'status', 'answer', 'escalationReason', 'assistantMode', 'clientTriage',
+                                                   'createdAt', 'expireAt'])
+          && request.resource.data.question is string
+          && request.resource.data.question.size() <= 500
+          && request.resource.data.language in ['ko', 'en']
+          && request.resource.data.status in ['pending', 'escalated']
+          && request.resource.data.answer == null
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.expireAt is timestamp;
+        allow update: if owns(pid)
+          && resource.data.status == 'answered'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedback'])
+          && request.resource.data.feedback in ['helpful', 'not_helpful'];
+        allow delete: if false;
+      }
     }
 
-    // AgentSense v2: study contract, read by the app at start (edited by the team in the console).
+    // ANCHOR v2: study contract, read by the app at start (edited by the team in the console).
     match /contracts/{studyId} {
       allow read: if request.auth != null;
       allow write: if false;
     }
+
+    // Assistant per-study settings (assistantMode, kakaoChannelUrl, answerTimeoutSec, modelBackend,
+    // geminiModel, minConfidence, modelTimeoutSec); edited in the console.
+    match /studyConfig/{studyId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // assistantLogs (server outcome log, no question text) stays closed: Admin SDK only.
 
     // Everything else is closed.
     match /{document=**} {

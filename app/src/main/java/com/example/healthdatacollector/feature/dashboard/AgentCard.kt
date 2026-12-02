@@ -15,7 +15,7 @@ import com.example.healthdatacollector.ui.AppLogo
 import java.util.Locale
 
 /**
- * Read-only view of the AgentSense v2 agent. Tapping the logo 7 times opens the testbed debug
+ * Read-only view of the ANCHOR v2 agent. Tapping the logo 7 times opens the testbed debug
  * screen (setting 0-5, device tier, mark button, timing loop); participants never need it.
  */
 @Composable
@@ -35,7 +35,7 @@ fun AgentCard(collecting: Boolean) {
                     lastTap = now
                     if (taps >= 7) { taps = 0; debug = true }
                 })
-                Text("AgentSense", style = MaterialTheme.typography.titleMedium)
+                Text("ANCHOR", style = MaterialTheme.typography.titleMedium)
             }
             Text("Saves battery while your phone rests and keeps collection running: it slows sensors when the phone is still, " +
                 "pauses heavy sensors if the phone gets hot, and fixes stopped sensors. Occasionally it may ask you to check a setting.",

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HealthDataCollector"
+rootProject.name = "ANCHORDataCollector"
 include(":app")
 

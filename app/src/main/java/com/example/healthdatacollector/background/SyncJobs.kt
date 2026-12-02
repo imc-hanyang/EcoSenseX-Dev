@@ -68,7 +68,7 @@ object SyncJobs {
      * periodic job is only a fallback for when the service is not running. Sealing a 60 s session
      * does not trigger an upload. "Sync now", Stop and re-giving upload consent upload immediately.
      */
-    // AgentSense v2 (Controller rules, section 3): hourly uploads; low-battery mode waits for Wi-Fi or charging.
+    // ANCHOR v2 (Controller rules, section 3): hourly uploads; low-battery mode waits for Wi-Fi or charging.
     const val UPLOAD_INTERVAL_MINUTES = 60L
     const val FALLBACK_INTERVAL_MINUTES = 15L
 }
@@ -87,7 +87,7 @@ class UploadWorker(c: Context, p: WorkerParameters): Worker(c, p) {
         finally { auth.removeAuthStateListener(listener) }
         if (!SessionGate.canExport(applicationContext, session)) return Result.success()
         if (SyncJobs.blocked(applicationContext, session)) return Result.success()
-        // AgentSense defer_uploads: skip this run; the periodic job re-checks in 15 minutes.
+        // ANCHOR defer_uploads: skip this run; the periodic job re-checks in 15 minutes.
         if (UploadGate.deferred(applicationContext)) return Result.success()
         return try {
             val complete = synchronized(exportLock) {

@@ -32,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.healthdatacollector.MainActivity
+import com.example.healthdatacollector.assistant.HelpDesk
+import com.example.healthdatacollector.assistant.HelpTrampolineActivity
 import com.example.healthdatacollector.R
 import com.example.healthdatacollector.background.SyncJobs
 import com.example.healthdatacollector.collection.DeviceStateSources
@@ -84,22 +86,17 @@ object ParticipantRequests {
 
     fun show(c: Context, kind: String): Boolean {
         if (!allowed(c)) return false
-        val appDetails = Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))
-        val (title, text, pair) = when (kind) {
+        val (title, text, label) = when (kind) {
             "perm_location", "perm_location_background" -> Triple("Study data paused",
-                "Location access was turned off, so the study can't record your location.", "Turn on" to appDetails)
+                "Location access was turned off, so the study can't record your location.", "Turn on")
             "perm_activity" -> Triple("Study data paused",
-                "Physical activity access was turned off, so the study can't record your steps and activity.", "Turn on" to appDetails)
+                "Physical activity access was turned off, so the study can't record your steps and activity.", "Turn on")
             "perm_usage_access" -> Triple("Study data paused",
-                "Usage access was turned off, so the study can't record which apps are in use.",
-                "Turn on" to Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS))
+                "Usage access was turned off, so the study can't record which apps are in use.", "Turn on")
             "exemption" -> Triple("Keep the study running",
-                "Your phone may stop the study app to save battery. Allow it to run in the background?",
-                "Allow" to Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${c.packageName}")))
-            "service" -> Triple("Study app stopped", "The study app stopped and could not restart by itself.",
-                "Restart" to Intent(c, MainActivity::class.java))
-            "remind" -> Triple("Quick check", "The study app may lose data soon. Opening it once keeps it running.",
-                "Open" to Intent(c, MainActivity::class.java))
+                "Your phone may stop the study app to save battery. Allow it to run in the background?", "Allow")
+            "service" -> Triple("Study app stopped", "The study app stopped and could not restart by itself.", "Restart")
+            "remind" -> Triple("Quick check", "The study app may lose data soon. Opening it once keeps it running.", "Open")
             else -> return false
         }
         return try {
@@ -108,15 +105,26 @@ object ParticipantRequests {
                 description = "Occasional, optional requests that help keep study data complete"
             })
             val id = NOTIFICATION_BASE + (kind.hashCode() and 0xff)
-            val content = PendingIntent.getActivity(c, id, pair.second.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            // The fix button goes through the help trampoline so "opened settings but still stuck" can be noticed.
+            val fix = PendingIntent.getActivity(c, id, Intent(c, HelpTrampolineActivity::class.java)
+                .putExtra(HelpDesk.EXTRA_HELP_ISSUE, kind).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            // Assistant Tier 1: "Why?" opens the instant explanation; after the participant looks stuck it becomes "Get help".
+            val offer = HelpDesk.offerDue(c, kind)
+            val why = PendingIntent.getActivity(c, id + 0x100, Intent(c, MainActivity::class.java)
+                .putExtra(HelpDesk.EXTRA_HELP_ISSUE, kind)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             manager.notify(id, Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_collection).setContentTitle(title).setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(content).setAutoCancel(true)
-                .addAction(Notification.Action.Builder(null, pair.first, content).build()).build())
+                .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(fix).setAutoCancel(true)
+                .addAction(Notification.Action.Builder(null, label, fix).build())
+                .addAction(Notification.Action.Builder(null, if (offer) "Get help" else "Why?", why).build()).build())
+            HelpDesk.onRequestShown(c, kind)
+            if (offer) HelpDesk.markOffered(c, kind, "notification")
             true
         } catch (e: Exception) {
-            android.util.Log.w("AgentSense", "Participant request not shown", e)
+            android.util.Log.w("ANCHOR", "Participant request not shown", e)
             false
         }
     }
@@ -244,7 +252,7 @@ private class AndroidEffects(
     override fun save(state: JSONObject) {
         val text = state.toString()
         io.execute { try { writeAtomic(AgentRuntime.stateFile(c), text) } catch (e: Exception) {
-            android.util.Log.e("AgentSense", "Could not save agent state", e)
+            android.util.Log.e("ANCHOR", "Could not save agent state", e)
         } }
     }
 }
@@ -281,6 +289,12 @@ object AgentRuntime {
     private fun contractFile(c: Context) = File(File(c.noBackupFilesDir, "agentsense").apply { mkdirs() }, "contract.json")
     fun heartbeatFile(c: Context) = File(File(c.noBackupFilesDir, "agentsense").apply { mkdirs() }, "heartbeat.txt")
     fun pendingFile(c: Context) = File(File(c.noBackupFilesDir, "agentsense").apply { mkdirs() }, "pending.jsonl")
+    private val pendingLock = Any()
+
+    /** Events written outside the agent (watchdog, assistant); folded into the agent log on the next tick or attach. */
+    fun appendPending(c: Context, e: JSONObject) {
+        synchronized(pendingLock) { try { pendingFile(c).appendText(e.toString() + "\n") } catch (_: Exception) { } }
+    }
 
     internal fun remember(e: JSONObject) {
         val detail = e.optString("action", "").ifEmpty { e.optString("chosen", "").ifEmpty { e.optString("to", "") } }
@@ -301,7 +315,7 @@ object AgentRuntime {
         AgentState2.fromJson(JSONObject(AtomicFile(stateFile(c)).openRead().bufferedReader().use { it.readText() }))
     } catch (_: java.io.FileNotFoundException) { AgentState2() }
     catch (e: Exception) {
-        android.util.Log.e("AgentSense", "Agent state unreadable; starting from priors", e)
+        android.util.Log.e("ANCHOR", "Agent state unreadable; starting from priors", e)
         AgentState2()
     }
 
@@ -318,8 +332,8 @@ object AgentRuntime {
             AgentCore(pack, loadContract(app), model, loadState(app), AndroidEnv(app, collector), effects,
                 AgentPrefs.setting(app), AgentPrefs.tier(app)).also { holder = it }
         } catch (e: Exception) {
-            android.util.Log.e("AgentSense", "Agent could not be created", e)
-            problem = "AgentSense could not start (${e.javaClass.simpleName}). Collection continues without the agent."
+            android.util.Log.e("ANCHOR", "Agent could not be created", e)
+            problem = "ANCHOR could not start (${e.javaClass.simpleName}). Collection continues without the agent."
             return
         }
         a.onUi = { ui = it }
@@ -337,7 +351,7 @@ object AgentRuntime {
         collector.observer = null
         collectorRef = null
         effectsRef?.movementWatch(false)
-        core?.let { try { it.stop() } catch (e: Exception) { android.util.Log.w("AgentSense", "Agent stop failed", e) } }
+        core?.let { try { it.stop() } catch (e: Exception) { android.util.Log.w("ANCHOR", "Agent stop failed", e) } }
         core = null
     }
 
@@ -350,6 +364,7 @@ object AgentRuntime {
             lastHeartbeatWrite = now
             val f = heartbeatFile(c.applicationContext)
             io.execute { try { f.writeText(now.toString()) } catch (_: Exception) { } }
+            flushPending(c.applicationContext, a)
         }
         if (core != null && now - lastContractFetch >= 24 * 3_600_000L) { lastContractFetch = now; fetchContract(c.applicationContext, a) }
     }
@@ -359,7 +374,7 @@ object AgentRuntime {
     }
 
     private fun fail(where: String, e: Exception) {
-        android.util.Log.e("AgentSense", "Agent $where failed; agent paused for this run", e)
+        android.util.Log.e("ANCHOR", "Agent $where failed; agent paused for this run", e)
         problem = "Agent $where failed (${e.javaClass.simpleName}); agent paused until collection restarts. Collection continues."
         effectsRef?.movementWatch(false)
         collectorRef?.let { it.observer = null; it.applyPolicy(SamplingPolicy.Full) }
@@ -370,9 +385,12 @@ object AgentRuntime {
     /** Events the watchdog wrote while the service was down (e.g. a silent restart). */
     private fun flushPending(c: Context, a: AgentCore) {
         val f = pendingFile(c)
-        val lines = try { f.readLines() } catch (_: Exception) { emptyList() }
+        val lines = synchronized(pendingLock) {
+            val l = try { if (f.exists()) f.readLines() else emptyList() } catch (_: Exception) { emptyList() }
+            if (l.isNotEmpty()) f.delete()
+            l
+        }
         if (lines.isEmpty()) return
-        f.delete()
         lines.mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }.forEach { e -> safe("pending") { a.external(e) } }
     }
 

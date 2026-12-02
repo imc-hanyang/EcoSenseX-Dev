@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "status": "DRAFT - to be reviewed by the study team before any model is switched on",
+  "documents": [
+    {
+      "id": "battery_exemption",
+      "title_en": "Let the study app run in the background",
+      "title_ko": "연구 앱 백그라운드 실행 허용 (배터리 절전 예외)",
+      "text_en": "Samsung: Settings > Apps > ANCHORDataCollector > Battery > choose Unrestricted. Also check Settings > Battery > Background usage limits and make sure the app is not in Sleeping apps or Deep sleeping apps. Google Pixel: Settings > Apps > ANCHORDataCollector > App battery usage > Unrestricted. Other phones: Settings > Apps > ANCHORDataCollector > Battery, then turn off optimisation or choose Unrestricted. You can also tap Allow on the study app's request.",
+      "text_ko": "삼성: 설정 > 애플리케이션 > ANCHORDataCollector > 배터리 > '제한 없음'을 선택하세요. 설정 > 배터리 > 백그라운드 사용 제한에서 앱이 '절전 상태 앱' 또는 '초절전 상태 앱'에 없는지도 확인하세요. 구글 픽셀: 설정 > 앱 > ANCHORDataCollector > 앱 배터리 사용량 > '제한 없음'. 다른 휴대폰: 설정 > 앱 > ANCHORDataCollector > 배터리에서 최적화를 끄거나 '제한 없음'을 선택하세요. 연구 앱의 요청에서 Allow를 눌러도 됩니다.",
+      "keywords": ["battery", "background", "optimization", "optimisation", "unrestricted", "sleeping", "power", "saving", "killed", "배터리", "절전", "예외", "백그라운드", "최적화", "제한 없음", "절전 예외", "초절전"]
+    },
+    {
+      "id": "location_permission",
+      "title_en": "Turn on location access",
+      "title_ko": "위치 접근 켜기",
+      "text_en": "Settings > Apps > ANCHORDataCollector > Permissions > Location > Allow all the time. Also keep Location switched on in the quick settings panel (swipe down from the top of the screen).",
+      "text_ko": "설정 > 애플리케이션 > ANCHORDataCollector > 권한 > 위치 > '항상 허용'을 선택하세요. 화면 위에서 아래로 내리는 빠른 설정 패널에서 위치도 켜 두세요.",
+      "keywords": ["location", "gps", "allow all the time", "permission", "위치", "항상 허용", "권한", "켜기", "켜려면"]
+    },
+    {
+      "id": "activity_permission",
+      "title_en": "Turn on physical activity access",
+      "title_ko": "신체 활동 접근 켜기",
+      "text_en": "Settings > Apps > ANCHORDataCollector > Permissions > Physical activity > Allow. The study uses it for steps and activity type (walking, still, in a vehicle).",
+      "text_ko": "설정 > 애플리케이션 > ANCHORDataCollector > 권한 > 신체 활동 > 허용을 선택하세요. 걸음 수와 활동 종류(걷기, 정지, 차량 이동)에 사용됩니다.",
+      "keywords": ["activity", "physical activity", "steps", "step", "permission", "신체 활동", "걸음", "활동", "권한", "허용"]
+    },
+    {
+      "id": "usage_access",
+      "title_en": "Turn on usage access",
+      "title_ko": "사용 정보 접근 켜기",
+      "text_en": "Samsung: Settings > Apps > the three dots at the top right > Special access > Usage data access > ANCHORDataCollector > On. Google Pixel: Settings > Apps > Special app access > Usage access > ANCHORDataCollector > On. The study records only a code for the app in front, never its name or contents.",
+      "text_ko": "삼성: 설정 > 애플리케이션 > 오른쪽 위 점 세 개 > 특별한 접근 > 사용 정보 접근 > ANCHORDataCollector 켜기. 구글 픽셀: 설정 > 앱 > 특별한 앱 액세스 > 사용 정보 접근 > ANCHORDataCollector 켜기. 연구는 사용 중인 앱의 코드만 기록하며 앱 이름이나 내용은 기록하지 않습니다.",
+      "keywords": ["usage", "usage access", "usage data", "special access", "사용 정보", "사용 정보 접근", "특별한 접근", "접근"]
+    },
+    {
+      "id": "notifications",
+      "title_en": "Turn on notifications",
+      "title_ko": "알림 켜기",
+      "text_en": "Settings > Apps > ANCHORDataCollector > Notifications > On. The app shows one ongoing notification while it records and at most two optional requests a day, between 9:00 and 21:00.",
+      "text_ko": "설정 > 애플리케이션 > ANCHORDataCollector > 알림 > 켜기. 앱은 기록 중에 알림 하나를 계속 표시하며, 선택 요청은 하루 최대 두 번, 오전 9시부터 오후 9시 사이에만 보냅니다.",
+      "keywords": ["notification", "notifications", "alert", "알림", "푸시"]
+    },
+    {
+      "id": "app_stopped",
+      "title_en": "The study app stopped recording",
+      "title_ko": "연구 앱 기록이 멈췄을 때",
+      "text_en": "Open the study app and check that the main screen says Recording. If it says Stopped, tap Start. If it keeps stopping, allow background running (battery: Unrestricted) and do not swipe the app away from the recent apps list. Restarting the phone is fine; the app starts again by itself.",
+      "text_ko": "연구 앱을 열어 메인 화면에 Recording이 표시되는지 확인하세요. Stopped이면 Start를 누르세요. 계속 멈추면 배터리에서 '제한 없음'으로 백그라운드 실행을 허용하고, 최근 앱 목록에서 앱을 밀어서 닫지 마세요. 휴대폰을 다시 시작해도 앱은 자동으로 다시 시작됩니다.",
+      "keywords": ["stopped", "stop", "not working", "not recording", "start", "restart", "recording", "crash", "closed", "멈춤", "멈췄", "꺼짐", "꺼졌", "작동", "시작", "재시작", "기록", "안 돼"]
+    },
+    {
+      "id": "uploads",
+      "title_en": "When data is uploaded",
+      "title_ko": "데이터 업로드 시점",
+      "text_en": "Data is uploaded about once an hour when the phone is on Wi-Fi or charging, so it uses little mobile data. Sync now on the main screen uploads straight away over any connection. The app keeps data on the phone until it is uploaded.",
+      "text_ko": "휴대폰이 와이파이에 연결되어 있거나 충전 중일 때 약 1시간마다 업로드되므로 모바일 데이터를 거의 쓰지 않습니다. 메인 화면의 Sync now를 누르면 어떤 연결로든 바로 업로드됩니다. 업로드 전까지 데이터는 휴대폰에 보관됩니다.",
+      "keywords": ["upload", "uploaded", "sync", "wifi", "wi-fi", "mobile data", "data usage", "storage", "업로드", "동기화", "와이파이", "모바일 데이터", "데이터 사용", "저장"]
+    },
+    {
+      "id": "requests_meaning",
+      "title_en": "Why the study app sends requests",
+      "title_ko": "연구 앱이 요청을 보내는 이유",
+      "text_en": "Sometimes a phone setting stops the study from recording, for example a permission was turned off or the phone puts the app to sleep. The app then sends a short request to turn it back on. Requests are optional, come between 9:00 and 21:00, at most twice a day. The app never changes your settings itself.",
+      "text_ko": "권한이 꺼지거나 휴대폰이 앱을 절전 상태로 만드는 등 휴대폰 설정 때문에 기록이 멈추는 경우가 있습니다. 그러면 앱이 다시 켜 달라는 짧은 요청을 보냅니다. 요청은 선택 사항이며 오전 9시부터 오후 9시 사이에 하루 최대 두 번만 옵니다. 앱이 직접 설정을 바꾸지는 않습니다.",
+      "keywords": ["request", "requests", "message", "notification", "why", "asking", "요청", "메시지", "알림", "왜"]
+    },
+    {
+      "id": "battery_heat",
+      "title_en": "Battery use and phone temperature",
+      "title_ko": "배터리 사용량과 휴대폰 온도",
+      "text_en": "The app saves battery by recording less often when the phone is resting, at night or when the battery is low, and it pauses sensors if the phone gets hot. If you notice fast battery drain or heat, open the app and check that it says Recording, and tell the study team.",
+      "text_ko": "앱은 휴대폰이 쉬고 있을 때, 밤에, 배터리가 부족할 때 기록 빈도를 줄여 배터리를 아끼고, 휴대폰이 뜨거워지면 센서를 잠시 멈춥니다. 배터리가 빨리 닳거나 뜨거워지면 앱을 열어 Recording인지 확인하고 연구팀에 알려 주세요.",
+      "keywords": ["battery drain", "drain", "draining", "hot", "heat", "warm", "overheating", "temperature", "배터리 소모", "배터리", "닳", "뜨거", "발열", "온도", "열"]
+    }
+  ]
+}

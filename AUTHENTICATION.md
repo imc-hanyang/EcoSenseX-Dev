@@ -1,68 +1,65 @@
-# Authentication
+# Authentication and Enrollment
 
-Updated: 2026-11-18
-Status: Email/password sign-in replaced Google sign-in on 2026-11-18. Implemented but **not yet built or run**. Google sign-in worked before the change (user-verified, 2026-11-14).
+Participants sign in with email and password (Firebase Authentication). Signing in establishes identity only; enrollment, consent, permissions and Start are separate steps.
 
 ## 1. Flow
 
 ```text
 AuthScreen (email + password)
-  ├─ Sign in        → FirebaseAuth.signInWithEmailAndPassword
-  ├─ Create account → FirebaseAuth.createUserWithEmailAndPassword (password ≥ 8, confirmed)
-  └─ Forgot password→ FirebaseAuth.sendPasswordResetEmail
+  ├─ Sign in         → FirebaseAuth.signInWithEmailAndPassword
+  ├─ Create account  → FirebaseAuth.createUserWithEmailAndPassword (password ≥ 8 characters, confirmed)
+  └─ Forgot password → FirebaseAuth.sendPasswordResetEmail
         ↓
-MainActivity AuthStateListener → enrollment (participant ID) → Dashboard
+MainActivity AuthStateListener → enrollment (participant ID) → setup gate → dashboard
 ```
 
-- Signing in only establishes identity. Enrollment, collection consent, export consent, permissions and Start remain separate steps.
-- Sessions persist through the Firebase SDK; MainActivity restores enrollment from `SessionGate` on launch.
-- Logout stops collection, cancels workers, clears enrollment, switches streams off and calls `FirebaseAuth.signOut()`.
+- **Enrollment.** A Firestore transaction assigns the next participant ID (`pid`, the study code). It uses `enrollmentCounters/participants`, `participantEnrollments/{uid}` and `participants/{pid}`. One account maps to one participant ID; a new account gets a new one.
+- **Sessions.** The Firebase SDK keeps users signed in. On launch, `MainActivity` restores the enrollment from `SessionGate`.
+- **Logout.** Stops collection, cancels workers, clears the enrollment, switches streams off and signs out.
 
-## 2. Decisions
+## 2. Policies
 
-- **Email only.** Google sign-in, Credential Manager and the `credentials`, `credentials-play-services-auth` and `googleid` dependencies were removed.
-- **No email verification** before enrollment (study decision). A mistyped address cannot receive password resets; the participant would need a new account.
-- **Developer login stub removed.** Developers sign in with email accounts like everyone else.
-- **Existing Google accounts** keep their Firebase UID and participant ID, but can no longer sign in from the app. A participant who signs up by email gets a new UID and a new participant ID.
+- **Email and password only.** There is no social sign-in.
+- **No email verification** before enrollment (study decision). A mistyped address cannot receive password resets, so the participant would need a new account.
+- **Study staff** sign in like participants. Data access for researchers is through the Firebase console or the Admin SDK, not the app.
+- **Re-enrollment.** A participant who creates a new account on the same phone gets a new participant ID. The analysis tools can compare both IDs as one phone (`compare_agent.py --pid-before / --pid-after`).
 
-## 3. Firebase console
+## 3. Firebase console setup
 
-1. Authentication → Sign-in method → enable **Email/Password** (leave "Email link" off).
-2. Optionally disable the Google provider.
-3. Keep **email enumeration protection** on (default for new projects). Wrong email and wrong password then return the same error, and the app shows one message for both.
-4. Optionally set a password policy; the app enforces at least 8 characters on sign-up and shows Firebase's reason if the policy rejects a password.
-5. Customise the password reset email template (Templates → Password reset) with the study's name and contact.
+1. Authentication → Sign-in method: enable **Email/Password** and leave "Email link" off.
+2. Keep **email enumeration protection** on. Wrong email and wrong password then return the same error, and the app shows one message for both.
+3. Optionally set a password policy. The app enforces at least 8 characters and shows Firebase's reason when a policy rejects a password.
+4. Customise the password-reset email template (Templates → Password reset) with the study name (ANCHORDataCollector) and contact.
+5. In Firestore, create `enrollmentCounters/participants` with `lastAssigned` set to the last ID already used (0 for a new study).
 
-`app/google-services.json` still identifies the Firebase app; SHA fingerprints are no longer needed for sign-in.
+`app/google-services.json` identifies the Firebase app. SHA fingerprints are not needed for email sign-in.
 
-## 4. Error handling
+## 4. Error messages
 
 | Firebase exception | Message shown |
 |---|---|
 | `FirebaseAuthWeakPasswordException` | Firebase's reason, or "Choose a stronger password." |
-| `FirebaseAuthUserCollisionException` | Account already exists, sign in instead |
+| `FirebaseAuthUserCollisionException` | Account already exists; sign in instead |
 | `FirebaseAuthInvalidUserException` | Email or password incorrect, or account disabled |
 | `FirebaseAuthInvalidCredentialsException` | Sign-in: email or password incorrect. Sign-up: check the email |
-| `FirebaseTooManyRequestsException` | Too many attempts, wait |
+| `FirebaseTooManyRequestsException` | Too many attempts; wait and try again |
 | `FirebaseNetworkException` | No internet connection |
 
-Password reset always shows "If an account exists…", so the form never reveals which addresses have accounts.
+Password reset always replies "If an account exists…", so the form never reveals which addresses have accounts.
 
-Logs (tag `EmailAuth`) record only the exception class. Never log emails, passwords or tokens. Passwords are kept out of saved instance state and cleared after success.
+Diagnostics (log tag `EmailAuth`) record only the exception class, never emails, passwords or tokens. Passwords are excluded from saved instance state and cleared after success.
 
 ## 5. Ownership and account switching
 
-Unchanged by the provider switch:
-- Firebase UID owns cloud resources; enrollment maps UID → participant ID in a Firestore transaction.
-- Sessions and batches bind to their owner at creation; workers re-check the bound identity before every transfer.
+- The Firebase UID owns all cloud data. Security rules allow writes only to the signed-in user's own participant documents.
+- Sessions and batches are bound to their owner when created. Workers re-check the bound identity before every transfer, so queued data never uploads under another account.
 - Signing in as a different account stops collection and clears the previous enrollment before the new one is restored.
 
-## 6. Still to do
+## 6. Not yet supported
 
-- Developer roles: server-assigned custom claims, enforced in Security Rules, not UI routing.
-- Account deletion and data withdrawal flow.
-- Optional re-authentication before sensitive changes (email or password change).
-- Validate: sign-up, sign-in, wrong password, existing email, weak password, reset email, offline, rotation during submit, logout during collection, account switching with queued uploads.
+- Role-based staff access in the app (would use server-assigned custom claims enforced in security rules).
+- In-app account deletion and data withdrawal. Withdrawal is handled by the study team, and help-desk questions about it are always handed to a person.
+- Re-authentication before changing email or password.
 
 ## References
 

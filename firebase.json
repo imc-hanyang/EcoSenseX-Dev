@@ -1,0 +1,10 @@
+{
+  "firestore": { "rules": "firestore.rules" },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "assistant",
+      "ignore": ["node_modules", "test", ".git", "*.log"]
+    }
+  ]
+}

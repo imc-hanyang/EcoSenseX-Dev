@@ -18,7 +18,7 @@ import com.example.healthdatacollector.R
 fun AppLogo(modifier: Modifier = Modifier, size: Dp = 88.dp) {
     Box(modifier.size(size).clip(CircleShape)) {
         Image(painterResource(R.drawable.ic_launcher_background), contentDescription = null, modifier = Modifier.fillMaxSize())
-        Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = "Health Data Collector logo",
+        Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = "ANCHORDataCollector logo",
             modifier = Modifier.fillMaxSize())
     }
 }

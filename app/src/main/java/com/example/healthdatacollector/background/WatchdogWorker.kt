@@ -39,7 +39,7 @@ class WatchdogWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
             val tries = try { triesFile.readLines().mapNotNull { it.trim().toLongOrNull() } } catch (_: Exception) { emptyList() }
                 .filter { now - it < 60 * MIN }
             val pending = AgentRuntime.pendingFile(c)
-            fun write(e: JSONObject) = pending.appendText(e.toString() + "\n")
+            fun write(e: JSONObject) = AgentRuntime.appendPending(c, e)
             if (tries.size < 3) {
                 if (!contract.allows("silent_restart")) {
                     write(JSONObject().put("type", "shield_block").put("action", "ACT-RESTART-SERVICE").put("reason", "consent")

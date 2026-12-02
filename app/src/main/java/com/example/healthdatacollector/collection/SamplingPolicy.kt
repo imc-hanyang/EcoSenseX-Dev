@@ -3,7 +3,7 @@ package com.example.healthdatacollector.collection
 import com.google.android.gms.location.Priority
 
 /**
- * How fast each stream runs (AgentSense v2 Controller rules, section 3). The agent's controller
+ * How fast each stream runs (ANCHOR v2 Controller rules, section 3). The agent's controller
  * picks one policy per mode; the collector applies it. Every rate here is "at most this often":
  * the contract floor (1 real sample per 10 min) is enforced by the controller, not here.
  */

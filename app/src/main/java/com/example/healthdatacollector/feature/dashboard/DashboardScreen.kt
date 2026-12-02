@@ -12,11 +12,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.healthdatacollector.background.CollectionService
+import com.example.healthdatacollector.assistant.HelpDesk
+import com.example.healthdatacollector.feature.help.HelpOfferBanner
+import com.example.healthdatacollector.feature.help.HelpScreen
 import com.example.healthdatacollector.collection.DeviceStateSources
 import com.example.healthdatacollector.collection.LocalCollector
 import com.example.healthdatacollector.collection.StreamRow
@@ -47,14 +53,30 @@ private val STREAM_NOTES = mapOf(
     "location" to "Every 5 minutes (balanced power); every 10 min when the phone rests or the battery is low.",
     "accelerometer" to "One summary per minute (mean and spread of movement); every 10 min when the phone rests.",
     "gyroscope" to "One sample per second; one per 10 min when the phone rests.",
-    "activity" to "Detected activity from Play services, about every 3 minutes.",
+    "activity" to "Detected activity from Play services, every 5 minutes plus each change.",
     "light" to "Ambient illuminance in lux, only while the screen is on.",
-    "battery" to "Every 3 minutes, plus plug/unplug and battery saver changes.",
-    "screen" to "Every 3 minutes plus each on/off/unlock. No screen contents are read.",
-    "network" to "Every 3 minutes plus each change. Connection type only, no traffic.",
-    "app_visibility" to "Pseudonymous identifier of the foreground app, never its name.",
-    "device_health" to "Overheating state, this app's CPU use and storage, free space; every 3 minutes.",
-    "app_runtime" to "Doze, standby bucket, battery saver and permission state; every 3 minutes and on change."
+    "battery" to "Every 10 minutes, plus plug/unplug and battery saver changes.",
+    "screen" to "Every 10 minutes plus each on/off/unlock. No screen contents are read.",
+    "network" to "Every 10 minutes plus each change. Connection type only, no traffic.",
+    "app_visibility" to "Pseudonymous identifier of the foreground app, never its name; every 10 minutes.",
+    "device_health" to "Overheating state, this app's CPU use and storage, free space; every 10 minutes.",
+    "app_runtime" to "Doze, standby bucket, battery saver and permission state; every 10 minutes and on change."
+)
+
+/** Plain-language purpose of each stream, shown from the "?" button next to its name. */
+private val STREAM_PURPOSE = mapOf(
+    "steps" to "Shows how active you are across the day. Researchers use step patterns to study physical activity and daily routines.",
+    "location" to "Shows broad movement patterns, such as time at home versus away and how far you travel. It is used to study mobility and routines, only for this study's research analysis.",
+    "accelerometer" to "Measures how much the phone moves. It helps tell apart resting, walking and sleep-like periods, and lets the app save battery when the phone is still.",
+    "gyroscope" to "Measures how the phone turns. Together with the accelerometer it helps recognise types of movement and how the phone is handled.",
+    "activity" to "Android's own estimate of what you are doing (still, walking, running, cycling, in a vehicle). It describes daily activity and tells the app when the phone is resting so it can save battery.",
+    "light" to "Brightness around the phone while the screen is on. It helps describe context such as indoors versus outdoors and night-time phone use.",
+    "battery" to "Shows when the phone is charging or running low. The app uses it to save battery, and it explains gaps in the data.",
+    "screen" to "Records when the screen turns on or off and when the phone is unlocked. It is used to study phone use and rest times. Nothing shown on the screen is read.",
+    "network" to "Shows whether the phone is on Wi-Fi, mobile data or offline. The app uses it to decide when to upload, and it explains upload delays. No traffic or websites are seen.",
+    "app_visibility" to "Records which app is in front as a code, never its name. It is used to study overall phone-use patterns.",
+    "device_health" to "Checks that the phone is not overheating and that this app is not using too much processor or storage. The app uses it to pause sensors and protect your phone.",
+    "app_runtime" to "Shows whether Android is limiting this app (battery saver, sleep modes, missing permissions). It explains missing data and helps the app keep recording reliably."
 )
 
 /** Distinguishes waiting, permission, unavailable and error states instead of styling them alike. */
@@ -154,14 +176,38 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
 
     fun time(t: Long?) = t?.let { DateFormat.getTimeInstance().format(Date(it)) } ?: "—"
 
+    // ---------------------------------------------------------- assistant (help desk)
+    var showHelp by remember { mutableStateOf(false) }
+    var helpIssue by remember { mutableStateOf<String?>(null) }
+    var helpEntry by remember { mutableStateOf("menu") }
+    var offerIssue by remember { mutableStateOf<String?>(null) }
+    val requested = HelpDesk.openRequest.value
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            helpIssue = requested; helpEntry = "notification"; showHelp = true
+            HelpDesk.openRequest.value = null
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (offerIssue == null) HelpDesk.dashboardOffer(context)?.let { offerIssue = it; HelpDesk.markOffered(context, it, "dashboard") }
+            else if (HelpDesk.resolved(context, offerIssue!!)) offerIssue = null
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+    if (showHelp) HelpScreen(issue = helpIssue, entry = helpEntry, onClose = { showHelp = false })
+
     val enabledCount = collector.rows.count { it.enabled }
     val recordingCount = collector.rows.count { it.enabled && it.status.startsWith("Recording") }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Health Data Collector") },
-                actions = { TextButton(onClick = onLogout) { Text("Logout") } }
+                title = { Text("ANCHORDataCollector") },
+                actions = {
+                    TextButton(onClick = { helpEntry = "menu"; helpIssue = HelpDesk.currentIssue(context) ?: "general"; showHelp = true }) { Text("Help") }
+                    TextButton(onClick = onLogout) { Text("Logout") }
+                }
             )
         }
     ) { padding ->
@@ -170,6 +216,12 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+
+            offerIssue?.let { issue ->
+                HelpOfferBanner(issue,
+                    onHelp = { helpIssue = issue; helpEntry = "offer"; showHelp = true; HelpDesk.log(context, "offer_accepted", issue); offerIssue = null },
+                    onDismiss = { HelpDesk.log(context, "offer_dismissed", issue); offerIssue = null })
+            }
 
             // ---------------------------------------------------------- status
             Card(Modifier.fillMaxWidth()) {
@@ -250,6 +302,7 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
                             StreamRowItem(
                                 row = row,
                                 note = STREAM_NOTES[row.id],
+                                purpose = STREAM_PURPOSE[row.id],
                                 savedAt = time(row.savedAt),
                                 statusTint = statusColor(row),
                                 toggleEnabled = consent && row.available && !collector.running && pending == null,
@@ -325,6 +378,7 @@ fun DashboardScreen(collector: LocalCollector, uid: String, onLogout: () -> Unit
 private fun StreamRowItem(
     row: StreamRow,
     note: String?,
+    purpose: String?,
     savedAt: String,
     statusTint: Color,
     toggleEnabled: Boolean,
@@ -334,8 +388,15 @@ private fun StreamRowItem(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        var showPurpose by remember { mutableStateOf(false) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(row.title, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(row.title, style = MaterialTheme.typography.titleSmall)
+                if (purpose != null) {
+                    Spacer(Modifier.width(6.dp))
+                    HelpBadge(contentDescription = "Why we collect ${row.title}") { showPurpose = true }
+                }
+            }
             Text(
                 if (row.available) row.status else "Not available on this device",
                 style = MaterialTheme.typography.bodySmall,
@@ -353,5 +414,29 @@ private fun StreamRowItem(
             }
         }
         Switch(checked = row.enabled, enabled = toggleEnabled, onCheckedChange = onToggle)
+        if (showPurpose && purpose != null) {
+            AlertDialog(
+                onDismissRequest = { showPurpose = false },
+                title = { Text("Why we collect: ${row.title}") },
+                text = { Text(purpose) },
+                confirmButton = { TextButton(onClick = { showPurpose = false }) { Text("OK") } }
+            )
+        }
+    }
+}
+
+/** Small round "?" button; drawn with text so no icon library is needed. */
+@Composable
+private fun HelpBadge(contentDescription: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.size(20.dp).semantics { this.contentDescription = contentDescription }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text("?", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
     }
 }

@@ -1,5 +1,5 @@
 """
-Show a participant's AgentSense agent logs (decisions, 6-hour forecasts, requests) as a timeline.
+Show a participant's ANCHOR agent logs (decisions, 6-hour forecasts, requests) as a timeline.
 
 Setup (once, same as check_device_health.py):
   python3 -m venv ~/.venvs/hdc && source ~/.venvs/hdc/bin/activate && pip install firebase-admin

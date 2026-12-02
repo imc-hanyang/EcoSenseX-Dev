@@ -46,7 +46,7 @@ data class StateSample(
 )
 
 /**
- * Device-state streams required by the AgentSense feature specification:
+ * Device-state streams required by the ANCHOR feature specification:
  * battery (level/charging/saver/temperature), screen (in_use), network (wifi/mobile/offline),
  * light, and app_visibility; plus device_health (thermal state, this app's CPU use and storage),
  * which is for monitoring the collector itself and is not read by the agent.
@@ -783,7 +783,7 @@ class DeviceStateSources(
         const val DEVICE_HEALTH = "device_health"
         const val APP_RUNTIME = "app_runtime"
 
-        /** Streams whose presence defines h_streams_now in the AgentSense feature specification. */
+        /** Streams whose presence defines h_streams_now in the ANCHOR feature specification. */
         val PREDICTOR_STREAMS = listOf("activity", "app_visibility", "battery", "light", "location", "steps")
 
         /** Set true only when the approved study protocol covers raw foreground package names. */

@@ -13,3 +13,18 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Participant data exported with tools/export_data.py (personal data, never commit)
+data_export/
+# Generated comparison reports (participant data)
+agent_report*
+
+# Never commit: participant data, exports, reports, release outputs, scratch
+data_export*
+*.zip
+_to_delete/
+app/release/
+*.apk
+*.aab
+**/service-account*.json
+functions/.secret.local

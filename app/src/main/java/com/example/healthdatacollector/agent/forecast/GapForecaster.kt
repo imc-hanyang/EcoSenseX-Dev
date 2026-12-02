@@ -57,7 +57,7 @@ class GapForecaster(modelJson: String, state: OnlineState? = null, budgetOverrid
     private val missing = features.map { terms.getJSONObject(it).getDouble("missing_score") }
     private val reasonText = m.getJSONObject("reasons")
     private val online = m.optJSONObject("online") ?: JSONObject()
-    // HealthDataCollector change: the contract's alert_share replaces the model's 10% budget (Contract format, section 4).
+    // ANCHORDataCollector change: the contract's alert_share replaces the model's 10% budget (Contract format, section 4).
     val budget = budgetOverride ?: online.optDouble("budget", 0.10)
     private val lrBias = online.optDouble("lr_bias", 0.01)
     private val lrRules = online.optDouble("lr_rules", 0.002)

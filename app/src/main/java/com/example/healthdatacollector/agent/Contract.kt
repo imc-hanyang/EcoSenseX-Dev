@@ -3,7 +3,7 @@ package com.example.healthdatacollector.agent
 import org.json.JSONObject
 
 /**
- * The participation contract (AgentSense v2 Contract format): safety, data floors, budgets,
+ * The participation contract (ANCHOR v2 Contract format): safety, data floors, budgets,
  * consent, prices and the night window. Parsed and validated against the "Allowed" column; an
  * invalid contract is rejected as a whole so the caller can keep the last valid one.
  * Pure Kotlin + org.json, so it runs in JVM unit tests.

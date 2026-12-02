@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 /**
  * Detected-activity stream. It is one of the six streams h_streams_now is defined over, and it
- * supplies the "stationary" situation the AgentSense action map uses to justify reduce_gps_rate.
+ * supplies the "stationary" situation the ANCHOR action map uses to justify reduce_gps_rate.
  *
  * Results arrive from Google Play services as broadcasts, so the sample is built in
  * [ActivityUpdatesReceiver] and handed to the collector that owns persistence.

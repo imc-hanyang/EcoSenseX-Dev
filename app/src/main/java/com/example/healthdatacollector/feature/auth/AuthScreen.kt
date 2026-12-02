@@ -124,7 +124,7 @@ fun AuthScreen(onSignedIn: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AppLogo()
-                Text("Health Data Collector", style = MaterialTheme.typography.headlineMedium,
+                Text("ANCHORDataCollector", style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center)
                 Text(
                     if (signUp) "Create an account to take part." else "Sign in to manage your participation.",

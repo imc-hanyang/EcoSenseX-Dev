@@ -214,13 +214,13 @@ fun PermissionsScreen(
         Requirement.HEALTH_DATA -> when {
             health == null -> null
             health?.updateRequired == true -> "Health Connect needs an update before health data can be read."
-            healthBlocked() -> "In Health Connect, open App permissions, choose Health Data Collector and select Allow all, including background access."
+            healthBlocked() -> "In Health Connect, open App permissions, choose ANCHORDataCollector and select Allow all, including background access."
             else -> "One Health Connect screen lists every type. Choose \u201cAllow all\u201d."
         }
         Requirement.BACKGROUND_LOCATION ->
             if (s.after != null) "Allow location first."
             else "On the next screen, choose “$allTimeLabel”."
-        Requirement.USAGE_ACCESS -> "Find Health Data Collector in the list and switch it on."
+        Requirement.USAGE_ACCESS -> "Find ANCHORDataCollector in the list and switch it on."
         Requirement.BATTERY -> "Choose Allow so the phone does not pause collection."
         Requirement.LOCATION, Requirement.PHYSICAL_ACTIVITY, Requirement.NOTIFICATIONS ->
             if (s.requirement in asked) "If no dialog appears, use Open settings and allow it there." else null

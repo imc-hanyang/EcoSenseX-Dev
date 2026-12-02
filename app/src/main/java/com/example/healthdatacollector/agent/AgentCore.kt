@@ -222,7 +222,7 @@ class AgentState2 {
 }
 
 /**
- * The AgentSense v2 agent: controller, carry-forward, forecaster, arbiter, budgets and logs.
+ * The ANCHOR v2 agent: controller, carry-forward, forecaster, arbiter, budgets and logs.
  * Main-thread confined; driven by [tick] (every few seconds), [observe] (every saved record) and
  * [trigger] (movement watch, alarm). Android specifics live behind [AgentEnv] and [AgentEffects].
  */

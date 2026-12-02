@@ -1,6 +1,8 @@
 package com.example.healthdatacollector
 
+import android.content.Intent
 import android.os.Bundle
+import com.example.healthdatacollector.assistant.HelpDesk
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,6 +24,7 @@ class MainActivity: ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val collector = CollectionRuntime.get(applicationContext)
+        intent?.getStringExtra(HelpDesk.EXTRA_HELP_ISSUE)?.let { HelpDesk.openRequest.value = it }
         // The direct-watch module was removed (2026-11-18): cancel its jobs left by earlier installs.
         androidx.work.WorkManager.getInstance(applicationContext).cancelAllWorkByTag("direct-watch-jobs")
         setContent {
@@ -107,6 +110,10 @@ class MainActivity: ComponentActivity() {
                 }
             }
         }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(HelpDesk.EXTRA_HELP_ISSUE)?.let { HelpDesk.openRequest.value = it }
     }
     // Sensor lifetime is owned by CollectionService, never Activity callbacks.
 }

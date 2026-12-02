@@ -1,224 +1,289 @@
-# Android Health Data Collection — Architecture and Current Status
+# Architecture
 
-Updated: 2026-11-17
-Status: Development prototype. Phone collection with twelve streams (device_health and app_runtime added 2026-11-18), background recording, Health Connect import and Firestore export are implemented; the user built and ran the app on 2026-11-17 after the device-context collectors were added. The AgentSense agent, default-on streams and email/password sign-in (replacing Google sign-in, 2026-11-18) were added afterwards and have **not yet been built or run**. The direct Wear OS watch link was removed on 2026-11-18 (§11). Nothing here is qualified for participant deployment.
+ANCHORDataCollector 2.1 (versionCode 7). The source code is the authority; this document describes it.
 
-## 1. Purpose
+**Naming.** The app was formerly "Health Data Collector" and the agent "AgentSense". Some technical identifiers keep the old names so that updates install over earlier versions and existing data stays compatible:
 
-A native Android app for consent-based passive sensing in longitudinal studies: phone sensors and device context, and Samsung Health records via Health Connect. Data is persisted locally first, exported to Firebase under the participant's identity, and an on-device agent (AgentSense) works to keep data flowing without breaching the study contract.
+- the application ID and package `com.example.healthdatacollector`
+- the Firestore study ID `agentsense-testbed`
+- the asset folder `assets/agentsense/`
+- the agent's private files, notification channel IDs and stream names
 
-## 2. Implementation status
+## 1. Purpose and scope
 
-| Area | Status | Remaining work |
-|---|---|---|
-| Compose UI | Setup screen gates the dashboard until consent and permissions are complete (2026-11-18); dashboard with grouped stream cards, status, consent, storage, export, health and agent cards | Setup screen not yet built |
-| Phone collection | 12 streams (§6). Sampling (2026-11-18): accelerometer/gyroscope 1 Hz, all others every 3 min plus instant state changes. Built and run by the user | Field test of timing, battery and lifecycle cases |
-| Default-on streams | Implemented: available streams switch on after consent; per-account opt-out | Not yet built |
-| Background recording | Foreground service (health + location types), 5 s tick, wake lock renewal; resumes after reboot, app update and system kill when left running (2026-11-18) | Resume paths not yet built; lifecycle matrix (§15) |
-| Email/password authentication + enrollment | Implemented 2026-11-18, replacing Google sign-in (see AUTHENTICATION.md) | Not yet built; Email/Password provider must be enabled in Firebase; developer roles not implemented |
-| Health Connect import | Required part of the study (2026-11-18): all 35 non-reproductive record types the phone supports, every source app, up to a year back, one-button permission on the setup screen | Device test of the full import and its export volume |
-| Export | Firestore batch documents with acknowledgements and pruning | Rules review; Storage-based batches not used |
-| AgentSense agent | v2 implemented 2026-11-25 (§13): contract shield, rule pack, arbiter, Full/Idle/Sleep controller, carry-forward, watchdog, test settings 0–5 | v2 build not yet run on a device; power-model coefficients are placeholders |
-| Build and unit tests | `assembleRelease` and 17 JVM unit tests (forecaster vs Python, bin grid, package, features, health encoder) pass in a clean Linux build (2026-11-23) | Run on a device |
+The app supports consent-based passive sensing in longitudinal studies. It:
 
-The latest source is the authority. This document describes it as of the date above.
+- records phone sensors and device context
+- imports health records from Health Connect
+- keeps everything on the phone until the server acknowledges it
+- uploads under the participant's study code
 
-## 3. Core constraints
+The ANCHOR agent keeps collection running within a study contract. A help desk supports participants.
 
-- Continuous recording is best effort, not a 24/7 guarantee. Home, screen lock, Recents swipe, force-stop, reboot and OS process death are different events.
-- A granted permission or paired watch does not guarantee observations exist. No callback means "waiting", never a synthetic zero.
-- Health Connect imports records; it is not a live sensor feed.
-- Collection consent, export consent, health import/export consent, platform permissions and stream selection are separate states. The agent mode is a study setting fixed in code, not a participant choice.
-- No network request is required to persist a measurement.
-- The agent and any remote policy cannot expand consent or override the participant's Stop, stream opt-outs or "Sync now".
+## 2. Design principles
 
-## 4. Runtime architecture
+- **Best effort, honestly reported.** Continuous recording is not guaranteed. Home, screen lock, swiping the app away, force-stop, reboot and the system killing the process are different events. Missing data stays missing; the app never fabricates a value ("waiting" is not zero).
+- **Local first.** Recording never needs the network. Data is appended to local files and deleted only after the server acknowledges it.
+- **Separate states.** Collection consent, upload consent, platform permissions and stream selection are tracked independently.
+- **The participant always wins.** Stop, stream opt-outs and "Sync now" override the agent and any remote configuration. Nothing can widen consent.
+- **Least data out.** The agent and the help desk see only what they need. Foreground apps are pseudonymised, and nothing logs credentials or sensor values in diagnostics.
+
+## 3. Runtime overview
 
 ```text
-MainActivity (auth, enrollment, routing)
-  └─ DashboardScreen ── consent, stream switches (default-on), Start/Stop, cards
-        │
-        ▼
-CollectionService (foreground, 5 s tick) ──► LocalCollector (single writer)
-        │                                     ├─ SensorManager: steps, accelerometer (1-min summary), gyroscope
-        │                                     ├─ FusedLocationProvider: location
-        │                                     ├─ ActivitySource: Play services activity recognition
-        │                                     └─ DeviceStateSources: battery, screen, network, light, app visibility
-        │                                              │
-        │                       persist() ─► collection/{session}.jsonl (append, fsync)
-        │                                  └─► observer hook (stream id; values for battery/screen/network only)
-        │                                              │
-        └─ AgentRuntime ──► AgentCore (contract shield, rules, arbiter, controller, carry-forward, 6-h forecaster)
-                               ├─ SamplingPolicy → LocalCollector.applyPolicy / UploadGate / participant requests
-                               └─ events (decision, action, mode_change, carry_*, bin_summary, …) → stream "agent"
-WatchdogWorker (15 min) ─► silent service restart if heartbeat > 45 min (setting 5)
-
-Session sealed ─► SyncJobs / UploadWorker (WorkManager) ─► Firestore participants/{pid}/batches/{id}
-HealthImporter / HealthJobs ─► samsung-health-import.sqlite ─► participants/{pid}/healthRecords/{key}
+MainActivity (sign-in, enrollment, routing)
+  └─ ParticipantHome ── setup gate (consent + permissions) ─► DashboardScreen
+                                                               ├─ streams, Start/Stop, storage, upload, health, ANCHOR card
+                                                               └─ Help (assistant)
+CollectionService (foreground service, 5 s tick)
+  ├─► LocalCollector (single writer)
+  │     ├─ SensorManager: steps, accelerometer (1-min summaries), gyroscope
+  │     ├─ FusedLocationProvider: location
+  │     ├─ ActivitySource: activity recognition + activity transitions
+  │     └─ DeviceStateSources: light, battery, screen, network, foreground app, device health, app runtime
+  │            persist() ─► collection/{session}.jsonl (append, fsync) ─► observer ─► ANCHOR
+  ├─► AgentRuntime ─► AgentCore (contract shield, rules, arbiter, controller, carry-forward, 6-hour forecaster)
+  │                    ├─ SamplingPolicy ─► LocalCollector.applyPolicy
+  │                    ├─ UploadGate, participant requests (notifications)
+  │                    └─ events ─► stream "agent"
+  └─► SyncJobs: hourly upload request + on reconnect
+WatchdogWorker (every 15 min) ─► silent service restart if the heartbeat is older than 45 min
+UploadWorker (WorkManager) ─► Firestore participants/{pid}/batches/{sessionId}_{chunk}
+HealthJobs ─► HealthImporter ─► local SQLite queue ─► participants/{pid}/healthRecords/{key}
+Help screen ─► participants/{pid}/helpQuestions/{id} ─► Cloud Function answerHelpQuestion ─► Gemini
 ```
 
-UI observes runtime and persisted state; composables never own recording lifetime. Export reads persisted data only.
+The UI observes runtime and persisted state; composables never own the recording lifetime. Uploads read persisted data only.
 
-## 5. Packages (`:app`)
+## 4. Packages (`:app`)
 
 | Package | Responsibility |
 |---|---|
-| `feature/auth` | Email/password sign-in, sign-up and password reset (Firebase Auth), participant enrollment transaction |
-| `feature/permissions` | `Requirements` (what must be granted), `PermissionsScreen` (setup gate and permissions page), `ParticipantHome` (gate → dashboard) |
-| `feature/dashboard` | Dashboard, stream rows, storage, export, Samsung Health panel and AgentSense card |
-| `background` | `CollectionService`, `CollectionRuntime` (singleton collector), `SessionGate` (bound uid/pid/epoch), `SyncJobs` + `UploadWorker` |
-| `collection` | `LocalCollector` (stream registry, single writer, sampling policy), `DeviceStateSources`, `ActivitySource` |
-| `export` | `FirestoreSync`: session ownership markers, sealing, batch drain, export adapter registry |
-| `health` | Health Connect import (`HealthImporter`), SQLite queue (`HealthStore`), import/export workers |
-| `agent` | AgentSense: package parsing, 6-hour gap forecaster (`agent/forecast`), 15-min windows and situations, state, decision loop, Android runtime |
-| `settings` | `ConsentPreferences`: per-account collection/export consent and stream opt-outs |
+| `feature/auth` | Email/password sign-in, sign-up, password reset; enrollment transaction |
+| `feature/permissions` | Requirements, setup gate and permissions page, `ParticipantHome` |
+| `feature/dashboard` | Dashboard, stream rows with purpose ("?") dialogs, storage, upload panel, Health Connect panel, ANCHOR card |
+| `feature/help` | Help screen and "still stuck?" banner |
+| `feature/debug` | Hidden study-team screen (test setting, device tier, marks, timing loop) |
+| `assistant` | Help-desk logic: instant explanations, on-phone checks, question records, KakaoTalk hand-off |
+| `agent` | ANCHOR: contract, rule pack, arbiter, controller, carry-forward, core loop, Android runtime; `agent/forecast` 6-hour gap forecaster |
+| `background` | `CollectionService`, `CollectionRuntime`, `SessionGate`, `SyncJobs` + `UploadWorker`, `WatchdogWorker` |
+| `collection` | `LocalCollector`, `SamplingPolicy`, `DeviceStateSources`, `ActivitySource` |
+| `export` | `FirestoreSync`: session ownership, sealing, batch upload, stream adapters |
+| `health` | Health Connect import, SQLite queue, import/export workers, record encoder |
+| `settings` | `ConsentPreferences`: per-account consents and stream opt-outs |
 
-Directory layout and build configuration: PROJECT_CONFIGURATION.md.
+## 5. Phone streams
 
-## 6. Phone streams
+Rates are for Full mode. ANCHOR slows streams in its Idle, Sleep and low-battery modes (§11), never below the contract's floors.
 
-| Stream | Source | Rate | Permission | Values recorded |
+| Stream (Firestore name) | Source | Rate | Permission | Values |
 |---|---|---|---|---|
-| steps | Step counter | Latest value saved at most every 3 min | Physical activity | Raw counter, steps since baseline, reset flag |
-| location | Network/GPS providers | Every 3 min (5 min when reduced) | Location | Latitude, longitude, accuracy |
-| accelerometer | SensorManager | 1 per second | — | x, y, z |
-| gyroscope | SensorManager | 1 per second | — | x, y, z |
-| activity | Play services activity recognition | ~3 min | Physical activity | Most probable activity, confidence, candidates, `stationary` |
-| light | Light sensor | Every 3 min (last value repeated when unchanged) | — | Illuminance (lx) |
-| battery | Power broadcasts + 3 min heartbeat | 3 min + plug/unplug/battery-saver changes | — | Level, charging, plug type, battery saver, temperature |
-| screen | Screen on/off, user present + heartbeat | 3 min + every on/off/unlock | — | Screen on, keyguard locked, in use |
-| network | Default network callback + heartbeat | 3 min + every real state change | — | Transport, wifi/mobile/offline, validated, metered |
-| app_visibility | UsageStatsManager events | Polled every 3 min | Usage access (Settings) | Salted SHA-256 of foreground package, app category, collector-app flag |
-| device_health | PowerManager thermal status/headroom, Process CPU time, StorageStatsManager, StatFs | Thermal change + 3 min heartbeat; storage every 15 min | — | Thermal status (normal…shutdown), headroom, battery temperature, `overheating` (status ≥ severe; battery ≥ 45 °C on Android 9), this app's CPU % since last sample, app code/data/cache bytes, unsent collection bytes, phone free/total space. Phone-wide CPU and CPU/skin temperatures are not available to ordinary apps. Not read by the agent. |
-| app_runtime | PowerManager, UsageStatsManager, permission checks, ApplicationExitInfo | 3 min + immediately on any change (checked every 5 s tick and on Doze/battery-saver broadcasts) | — | Doze deep/light, battery saver, battery-optimization exemption, standby bucket, every permission (location precise/approx/all-the-time, activity, notifications, usage access, location services), `changed` field list; first sample per process has `processStart`, uptime and the previous process's exit reason (Android 11+). Health Connect grants not included. |
+| steps (`phone_steps`) | Step counter | Latest value, at most every 3 min | Physical activity | Raw counter, steps since baseline, reset flag |
+| location (`location`) | Fused location provider, balanced power | Every 5 min | Location ("all the time" for background restarts) | Latitude, longitude, accuracy |
+| accelerometer (`accelerometer_summary`) | Accelerometer at 5 Hz | One summary per minute | — | Mean x/y/z, magnitude mean and SD, sample count, window |
+| gyroscope (`gyroscope_raw`) | Gyroscope | 1 per second | — | x, y, z |
+| activity (`activity_recognition`) | Play services activity recognition | Every 5 min + transitions | Physical activity | Most probable activity, confidence, candidates; transitions (still, walking, running, cycling, vehicle: enter/exit) |
+| light (`ambient_light`) | Light sensor | Screen on only, at most every 3 min | — | Illuminance (lx) |
+| battery (`battery_state`) | Power broadcasts + heartbeat | Changes + every 10 min | — | Level, charging, plug type, battery saver, low battery, temperature |
+| screen (`screen_state`) | Screen and unlock broadcasts + heartbeat | Changes + every 10 min | — | Screen on, locked, in use |
+| network (`network_state`) | Default network callback + heartbeat | Changes + every 10 min | — | Transport, Wi-Fi / mobile / offline, validated, metered |
+| app_visibility (`app_visibility`) | UsageStatsManager | Every 10 min | Usage access | Salted SHA-256 of the foreground package, app category, own-app flag |
+| device_health (`device_health`) | Thermal API, process CPU time, storage stats | Thermal changes + every 10 min; storage every 15 min | — | Thermal status and headroom, battery temperature, overheating flag, this app's CPU %, app and unsent-data size, phone free/total storage |
+| app_runtime (`app_runtime`) | PowerManager, UsageStatsManager, permission checks, exit info | Changes (checked every 5 s) + every 10 min | — | Doze, battery saver, optimisation exemption, standby bucket, each permission, location services; first sample per process: start, uptime, previous exit reason (Android 11+) |
+| agent (`agent_decision`) | ANCHOR | Events (§11) | — | Decisions, actions, modes, forecasts, budgets, help-desk events |
 
-- **Setup gate.** After sign-in the participant sees only the setup screen until consent and every requirement is met: study consent, automatic-upload consent, health data (one "Allow all health data" button for every Health Connect type plus background and history access), location (precise preferred), location "all the time", location services on, physical activity, notifications, usage access and battery "unrestricted". Consents are given and withdrawn only here; the dashboard has none. Stream permissions can be declined only by not collecting that stream (recorded as an opt-out), so nobody is stuck. Granted items show a check and no button; missing ones show one action. Re-checked on every resume: revoking a permission in Settings brings the setup screen back.
-- **Default-on with opt-out.** Every available stream the participant has not opted out of is switched on. Opt-outs are stored per account (`ConsentPreferences.streamOptOut`).
-- **Two sampling paths for device state.** Event callbacks capture transitions; the heartbeat takes a direct read so every 15-minute window holds at least one sample even when Doze defers broadcasts.
-- **App visibility is pseudonymised** with a per-install salt; raw package names require `RECORD_RAW_PACKAGE_NAMES = true` and protocol approval.
-- **Consent versions** `background-phone-collection-v6` (v4 Health Connect records, v5 device health, v6 app runtime) and `automatic-firestore-export-v3` (now covers health records). Each bump requires re-consent; the setup screen asks again automatically.
-- **Background and restarts.** Start is always the participant's action; it is remembered (`collectionRunning`). While it stands and consent holds, collection keeps running when the app is closed or swiped away, and resumes after a reboot or app update (`ResumeReceiver`, both Android-sanctioned exemptions) and after the system kills the process (`START_STICKY`, allowed because battery optimization is off). After a background restart, location is used only with "all the time" (Android 14+ refuses otherwise). Stop, logout and consent withdrawal clear it. Force-stop is never overridden.
+- **Setup gate.** After sign-in, only the setup screen is shown until every requirement is met: study consent, upload consent, health data, location (precise, all the time, services on), physical activity, notifications, usage access, unrestricted battery. Consents are given and withdrawn only here. A stream permission can be declined by opting out of that stream. Revoking a permission in Settings brings the setup screen back.
+- **Default-on.** Every available stream the participant has not opted out of is on. Opt-outs are stored per account.
+- **Purpose dialogs.** Each stream row has a "?" button that explains in plain language why the stream is collected.
+- **Pseudonymised foreground app.** The package name is hashed with a per-install salt. Raw names require `RECORD_RAW_PACKAGE_NAMES = true` and protocol approval.
+- **Background recording.** Start is always the participant's action and is remembered. While it stands and consent holds, collection continues when the app is closed, resumes after reboot and app updates, and restarts after the system kills the process. Location after a background restart requires "all the time" (Android 14+). Stop, logout and consent withdrawal end it. Force-stop is never overridden.
 
-## 7. Local persistence (app-private, no-backup storage)
+## 6. Local storage (app-private, excluded from backup)
 
 | Path | Content |
 |---|---|
 | `collection/{sessionId}.jsonl` | Observations, one JSON object per line, appended and fsynced |
-| `cloud-state/{sid}.owner.json`, `.sealed`, `{chunk}.ack` | Session ownership, seal markers, per-chunk server acknowledgements |
-| `consent-settings/{sha256(project:uid)}.json` | Collection/export consent and versions, stream opt-outs |
-| `background-active-session.json` | Bound uid/pid/epoch (`SessionGate`) |
-| `samsung-health-import.sqlite` | Health records queue, change tokens, previews |
-| `agentsense/state-v2.json`, `heartbeat`, `pending.jsonl`, `upload-gate.txt` | Agent v2 state (posteriors, costs, carry, learned params, budgets); service heartbeat; watchdog events; upload deferral |
+| `cloud-state/{sid}.owner.json`, `.sealed`, `{chunk}.ack` | Session ownership, seal markers, server acknowledgements |
+| `consent-settings/{sha256(project:uid)}.json` | Consents, consent versions, stream opt-outs |
+| `background-active-session.json` | Bound uid / pid / epoch (`SessionGate`) |
+| `samsung-health-import.sqlite` | Health record queue, change tokens |
+| `agentsense/state-v2.json`, `heartbeat`, `pending.jsonl`, `upload-gate.txt`, `contract.json` | Agent state, service heartbeat, events written outside the service, upload deferral, downloaded contract |
 | `app-visibility-salt.bin` | Pseudonymisation salt |
 
-Observation envelope (`schemaVersion` 1): `observationId`, `sessionId`, `clockContextId`, `clockAnchor`, `stream`, `eventTimeUtcMillis`, `receivedTimeUtcMillis`, `savedTimeUtcMillis`, `monotonicTimeNanos`, `source`, `values`, `units`, `quality`, `policyVersion` (`background-phone-v3`), `consentVersion`. Ownership is bound per session by the owner marker, not per observation.
+**Observation envelope** (`schemaVersion` 1): `observationId`, `sessionId`, `clockContextId`, `clockAnchor`, `stream`, `eventTimeUtcMillis`, `receivedTimeUtcMillis`, `savedTimeUtcMillis`, `monotonicTimeNanos`, `source`, `values`, `units`, `quality`, `policyVersion`, `consentVersion`.
 
-- Sessions rotate every 60 s while recording; each rotation registers a new owner marker and seals the previous session.
-- Storage cap 1 GiB (raised from 50 MiB, 2026-11-18): the writer keeps a running total (rescan every 500 writes or above 80 % of the cap) and stops collection safely at the cap.
+- Sessions rotate every 60 s while recording. Each rotation seals the previous session.
+- Storage cap: 1 GiB of unsent data. At the cap, collection stops safely and saved data is kept.
 - Turning a stream off stops acquisition; it never deletes saved data.
 
-## 8. Identity and ownership
+## 7. Identity and ownership
 
-See AUTHENTICATION.md.
+See AUTHENTICATION.md. The Firebase UID owns cloud data. The participant ID (`pid`, the study code) comes from an enrollment transaction. `SessionGate` binds uid, pid and an epoch; workers re-check them before every transfer. Logout or an account change stops collection, cancels workers and clears the enrollment.
 
-- Firebase UID owns cloud resources; the participant ID (`pid`, zero-padded counter) comes from an enrollment transaction (`participantEnrollments/{uid}`, `enrollmentCounters/participants`, `participants/{pid}`).
-- `SessionGate` binds uid, pid and an epoch; workers carry them and re-check before every transfer.
-- Logout or account change stops collection, cancels workers, clears enrollment and switches streams off (not recorded as opt-outs).
-
-## 9. Export
+## 8. Upload
 
 ```text
-Seal session (every 60 s) → queued → CollectionService requests an upload every 10 min (`SyncJobs.UPLOAD_INTERVAL_MINUTES`) and immediately when the phone reconnects (default-network callback); UploadWorker (WorkManager, network required) runs it. Periodic WorkManager job every 15 min is the fallback when the service is not running. "Sync now", Stop and re-consent upload immediately. After ≥ 10 min offline with data waiting, a quiet "Back online: uploading saved data" notification is shown (at most once per 3 h)
-  → read JSONL → adapter per stream → chunks ≤ 100 samples / 128 KB
-  → Firestore participants/{pid}/batches/{sid}_{chunk} → .ack file
-  → after every chunk is acknowledged: delete source, markers and acks (auto-managed sessions only)
+Session sealed (every 60 s)
+  → CollectionService requests an upload every 60 min and when the phone reconnects
+    (fallback: periodic WorkManager job every 15 min when the service is not running;
+     "Sync now", Stop and re-consent upload immediately)
+  → UploadWorker (network required): JSONL → stream adapter → chunks ≤ 100 samples / 128 KB
+  → participants/{pid}/batches/{sessionId}_{chunk} → .ack
+  → all chunks acknowledged → local files deleted
 ```
 
-- **Batch metadata** (2026-11-18): every batch carries `uploadedAt` (server timestamp), `clientUploadTimeUtcMillis` and `device` {appVersionName, appVersionCode, manufacturer, model, androidRelease, androidSdk, securityPatch}. Upload delay = `uploadedAt` − sample `savedTimeUtcMillis`.
-- **Adapter registry** (`FirestoreSync.ADAPTERS`): every stream the collector can persist must have an entry, including `agent` → `agent_decision`. A missing adapter is a permanent failure that blocks export.
-- Up to 8 batches per worker run; permanent errors (permission denied, invalid argument, unauthenticated, malformed data) block export until "Sync now".
-- `UploadGate`: an AgentSense deferral makes `SyncJobs.request` and `UploadWorker` skip; "Sync now" clears it.
-- Health records export through their own worker (up to 50 documents per run) under the same automatic-upload consent.
-- Cloud Storage was in the original design; the implementation stores batches as Firestore documents.
+- **Batch metadata.** `uploadedAt` (server time), `clientUploadTimeUtcMillis`, and `device` (app version name/code, manufacturer, model, Android release/SDK, security patch). Upload delay = `uploadedAt` − `savedTimeUtcMillis`.
+- **Adapters.** Every persisted stream must have an entry in `FirestoreSync.ADAPTERS`. A missing adapter is a permanent failure.
+- **Errors.** Transient errors retry with exponential back-off. Permanent errors (permission denied, invalid argument, unauthenticated, malformed data) block automatic upload until "Sync now".
+- **Wi-Fi / charging gate.** In low-battery mode, or once the contract's daily upload budget (20 MB) is used, ANCHOR defers uploads until Wi-Fi or charging. "Sync now" overrides the gate.
+- **Reconnect notice.** After ≥ 10 min offline with data waiting, a quiet "Back online: uploading saved data" notification appears, at most once every 3 hours.
+- Health records upload through their own worker (up to 50 documents per run) under the same consent.
 
-## 10. Health Connect records
+## 9. Health Connect
 
 ```text
-Any app or watch → Health Connect → HealthImporter → samsung-health-import.sqlite → Firestore participants/{pid}/healthRecords/{key}
+Any app or watch → Health Connect → HealthImporter → SQLite queue → participants/{pid}/healthRecords/{key}
 ```
 
-- **Required, not optional.** Imported under study consent, exported under automatic-upload consent; no separate health consents or per-type selection.
-- **Types:** every record type in connect-client 1.1.0 (41), minus cycle tracking and sexual activity (`HealthTypes.INCLUDE_REPRODUCTIVE_HEALTH = false`), so 35. Skin temperature, planned exercise and mindfulness are used only where the phone's Health Connect supports those features.
-- **Sources:** all apps (Samsung Health, Google Fit, Fitbit, …); the origin package is stored on each record.
-- **Permissions:** one request for every read permission plus background reads (required) and history (asked for, not required). Health Connect may stop showing its dialog after refusals; the button then opens Health Connect's settings.
-- **Encoding (schema v2):** `HealthRecordEncoder` reads each record's public getters, so every type is exported without per-type code; units become `{value, unit}` in one canonical unit, instants epoch ms, offsets seconds. Series above 250 KB are split into parts without losing samples.
-- **Import:** first a snapshot of up to 365 days (Health Connect limits it to 30 days before the first grant without history access), change token taken before it; then incremental changes, deletions mirrored, token stored after rows are durable. One failing type no longer stops the others.
-- Records arrive when the source app syncs; they cannot be made live. Exercise routes need a separate per-session consent in Health Connect and are not read.
+- **Required part of the study.** Imported under study consent, uploaded under upload consent.
+- **Types.** All 41 types in connect-client 1.1.0 except cycle tracking and sexual activity: 35 types. `HealthTypes.INCLUDE_REPRODUCTIVE_HEALTH = false`.
+- **Sources.** All apps (Samsung Health, Google Fit, Fitbit, …); the origin package is stored on each record.
+- **Permissions.** One request for all read permissions plus background reads (required) and history (requested).
+- **Encoding (schema v2).** A generic encoder reads each record's public getters. Values are stored as `{value, unit}` in canonical units, times as epoch ms. Series above 250 KB are split without losing samples.
+- **Import.** A first snapshot of up to 365 days (30 days without history access), then incremental changes with deletions mirrored. One failing type does not stop the others.
+- Records arrive when the source app syncs. Exercise routes are not read.
 
-## 11. Direct Wear OS link (removed)
+## 10. Dashboard
 
-The `:wear` module, the phone-side `watch` package and the dashboard watch card were removed on 2026-11-18. The last version with them is commit `2b7ad5e`. On upgrade the app cancels leftover `direct-watch-jobs` work; an existing `direct-watch.sqlite` stays on the phone, unused. Uninstall "Collector Watch" from test watches to end its passive heart-rate registration.
+The dashboard shows:
 
-Re-adding live watch data later: Wear OS Health Services (live while the watch app is open, passive in the background) over the Wearable Data Layer; raw sensors (PPG, inter-beat interval, 25 Hz accelerometer) would need the Samsung Health Sensor SDK, which requires Samsung Partner Program approval for distribution.
+- recording state and Start/Stop
+- stream cards (phone sensors, device context) with status, last value and a purpose dialog
+- the ANCHOR card (mode, battery saving, cooling, forecast, last decision)
+- local storage against the cap
+- upload status with "Sync now"
+- Health Connect records
+- a "Help" button
 
-## 12. Dashboard contract
+Values are never invented; streams without data say so.
 
-Neutral surfaces, one accent, no fabricated values. The permissions page (setup gate or from the dashboard) lists only actionable items; the dashboard version adds the optional Samsung Health panel with buttons shown only when they apply. The dashboard shows recording state and reporting count, collection consent, Start/Stop, grouped stream cards (Phone sensors, Device context) with per-stream status coloured by severity and the last saved reading, the AgentSense card, local storage against the cap, export and Samsung Health records.
+## 11. ANCHOR agent
 
-## 13. AgentSense agent (v2, 2026-11-25)
+**Package.** `assets/agentsense/`:
 
-**Package.** `assets/agentsense/{contract,rules,gap_forecaster}.json`. `contract.json` = v2 testbed contract (`agentsense-testbed` v1); `rules.json` = 33 rules + 12 actions with priors, probes, cooldowns and power-model parameters. At start the app also reads `contracts/{study_id}` (field `json`) from Firestore; a valid newer contract replaces the asset, an invalid one is rejected and logged (`contract_check` with `invalid_field`).
+- `contract.json`: study contract `agentsense-testbed`, version 1
+- `rules.json`: 33 rules and 12 actions with priors, probes, cooldowns and a power model
+- `gap_forecaster.json`: 6-hour gap forecaster, EBM with a rule start
 
-**Code** (`agent/`): `Contract` (parse + range validation), `RulePack`, `Arbiter` (fused Beta posteriors per action × 4-bit context class, Thompson sampling, U = p·v·D − Σλ·c, floor override, 10 % holdback, demotion < 0.2 after 5 trials, cost learning η = 0.1), `Controller` (Full/Idle/Sleep, low-battery flag, thermal pause, night window), `CarryForward`, `AgentCore` (loop, probes, budgets, logging), `AgentRuntime` (Android glue), `forecast/` (6-h gap forecaster, bins count real + carried samples). `background/WatchdogWorker`, `collection/SamplingPolicy`, `feature/debug/DebugDialog`.
+A newer contract can be published in Firestore (`contracts/{study_id}`, field `json`). The app checks once a day on Wi-Fi or while charging. Valid newer versions apply at the next 6-hour boundary; invalid ones are rejected and logged.
 
-**Shield order.** Safety > consent > floors > budgets. Every candidate action passes the shield before scoring; blocks are logged (`shield_block`).
+**Contract (testbed).**
 
-**Sampling (Full).** Location 5 min balanced, accelerometer 1-min summary, gyroscope raw 1 Hz, activity 5 min + transitions, app usage 10 min, uploads hourly (Wi-Fi or charging unless "Sync now"). Low-battery and Idle/Sleep presets slow streams to 10 min, never below contract floors.
-
-**Modes.** Idle: still + screen off 10 min. Sleep: inside the learned night window (default 00:00–05:00) for 20 min. Any trigger (screen on, motion, activity change, charger) returns to Full. Low battery: ≤ 20 %, or ≤ 40 % with alert, or battery budget used; clears when charging or > 30 %. Thermal: SEVERE or ≥ 42 °C pauses sensors; resume < 38 °C one stream at a time (accelerometer first, location last); backoff 5/10/20 min.
-
-**Carry-forward.** In Idle/Sleep, location/accelerometer/gyroscope/activity are marked carried (expire 10 min without a real sample). Bins count carried slots as data (`count_carried`); a changed real sample (> 150 m, accel std > 0.15, gyro > 0.1 rad/s) ends carry and is logged as a wrong skip.
-
-**Learning.** PER-NIGHT (night window), PER-IDLE-TIMER, PER-CHARGE; posterior and cost updates after each verified action (`action_outcome`).
-
-**Test settings (hidden debug screen: tap the AgentSense logo 7×).** 0 minimal/baseline, 1 safety only, 2 + low-battery adaptation, 3 + modes and carry-forward, 4 = 2 + 3, 5 everything incl. health actions and participant notifications (default). Also: device tier, mark pickup/alarm, 1,000-call timing loop, report now. The setting is logged on every event.
-
-**Logs.** Stream `agent` → `agent_decision`. Every event carries ts, device_model, device_tier, app_version, model_version, contract_version, setting, rule_pack_version. Types: decision (every 15 min), action, action_outcome, mode_change, carry_start/end, bin_summary, forecast, forecast_label, battery (every 15 min), thermal, low_battery, shield_block, holdback, posterior_update, cost_update, learned_param, night_window, contract_check (daily), contract_report (weekly), mark, perf. Read with `tools/check_agent.py`.
-
-**Consent boundary.** The agent sees stream ids, timestamps and values only for battery, screen, network and the carry-forward change tests (computed on device, never logged). User Stop, opt-outs and "Sync now" always win.
-
-Design choices where the spec is silent are recorded in the project note `agentsense-integration.md`.
-
-## 14. Privacy and safeguards
-
-Before participant use: approved purpose/version/category consent, upload destinations, retention, withdrawal and deletion, backup policy, local encryption and key management (none beyond app-private storage today), researcher vs developer access, and IRB review of the agent's participant requests. Do not log credentials or measurement payloads. User Stop, opt-outs and "Sync now" always win over the agent.
-
-## 15. Open decisions and validation
-
-| Item | Detail |
+| Part | Values |
 |---|---|
-| Contract | Confirm the DRAFT contract; resolve `stationary`, unauthorised actions, "remaining gap time" and holdback margin |
-| Forecaster | Review shadow `forecast` logs: alert share (~10 %), calibration, and the effect of counts above the training range |
-| Active mode | FULL since 2026-11-23 while the contract is still DRAFT: confirm the contract, prices and participant-request wording with the study team / IRB |
-| Session rotation | 60 s rotation creates ~1,440 sessions and batches per device per day; 15 min would match the agent window |
-| Foreground service type | `health` is declared even for selections with only device-context streams |
-| Consent wording | Default-on text changed without a consent-version bump |
-| Developer access | Stub removed; developers use email accounts, roles via server-set custom claims still to build |
-| Play policy | `ACCESS_BACKGROUND_LOCATION` and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` need declarations or are restricted on Google Play; fine for direct study distribution |
-| Contract wording | App-level restarts (boot, update, sticky) are not agent actions, but the contract's "no diehard techniques" clause should state that they are acceptable |
-| Required items | Notifications, unrestricted battery, upload consent and all health data cannot be declined; confirm this with the study team / IRB |
-| Reproductive health | Cycle-tracking and sexual-activity records are excluded by default; including them needs protocol approval, the flag and their manifest permissions |
-| Health Connect on Play | Each READ_ health permission needs a declared purpose in the Play Console if distributed there |
-| Email verification | Not required at sign-up (study decision); typos cannot be recovered by password reset |
-| Firebase rules | Owner-only rules for batches, healthRecords and enrollment need review and tests |
+| Safety | Pause sensing at thermal status SEVERE or 42 °C; resume below 38 °C; back-off 5 / 10 / 20 min |
+| Data floors | Location, accelerometer, gyroscope and activity: at least one real sample per 10 min, gating and carry-forward allowed. App usage: no gating |
+| Budgets | 5 % battery/day for the app; 10 % alert share; 2 participant requests/day, ≥ 2 h apart, 09:00–21:00 only; 20 MB upload/day |
+| Consent | Which actions may change sampling, gate sensors, defer uploads or send requests |
 
-Device tests still required: extended screen-off collection, battery and thermal cost, actual sample timing, offline persistence, storage cap, permission revocation, sensor and source absence, delayed/edited/deleted health records, clock changes, Home / lock / Recents / process death / force-stop / reboot, logout and account switching, upload retries and blocking, rules authorisation, and the agent's v2 decisions, modes, carry-forward and logs.
+**Decision loop.** Every 15 minutes, and on triggers (screen, charger, movement, activity change):
+
+1. Rules propose candidate actions for current issues (silent stream, missing permission, battery, heat, forecast risk).
+2. The **shield** filters candidates in order: safety, then consent, then data floors, then budgets. Blocks are logged.
+3. The **arbiter** scores each remaining candidate by Thompson sampling from fused Beta posteriors per action and context class. Utility = p · v · D − Σ λ·c; 10 % holdback; demotion below 0.2 after 5 trials.
+4. The chosen action is executed and verified later (`action_outcome`); posteriors and cost estimates are updated.
+
+**Controller modes.**
+
+| Mode | Entered when | Sampling |
+|---|---|---|
+| Full | Default; any trigger returns here | §5 rates |
+| Idle | Phone still and screen off for 10 min | Gated streams: 1 real sample per 10 min, minutes between carried forward |
+| Sleep | Inside the learned night window (default 00:00–05:00) for 20 min | As Idle |
+| Low battery (flag) | ≤ 20 %, or ≤ 40 % with a forecast alert, or battery budget used; clears when charging or > 30 % | Slower rates, low-power location, batching, uploads on Wi-Fi/charging |
+| Thermal pause | Safety limit reached | Sensors paused; resumed one at a time (accelerometer first, location last) |
+
+**Carry-forward.** In Idle and Sleep, location, accelerometer, gyroscope and activity are marked as carried. The mark expires after 10 min without a real sample. Carried minutes count as data in the forecaster's bins. A real sample that differs ends the carry and is logged as a wrong skip: more than 150 m for location, accelerometer SD above 0.15, or gyroscope above 0.1 rad/s.
+
+**Learning.** The night window, idle timer and charging habits are learned per phone. Action success rates and costs are learned per context.
+
+**Health actions.** Restart the service, re-register a sensor, request the battery-optimisation exemption, request a missing permission, or remind the participant to open the app. Requests are notifications with a "Why?" button (§12). A `WatchdogWorker` restarts the service silently if its heartbeat is older than 45 min, at most 3 times an hour, then shows a notification.
+
+**Test settings** (hidden screen: tap the ANCHOR logo 7 times). Participants stay on 5.
+
+| Setting | Runs |
+|---|---|
+| 0 | Minimal baseline (battery only) |
+| 1 | Thermal safety only |
+| 2 | 1 + low-battery adaptation |
+| 3 | 1 + Idle/Sleep modes and carry-forward |
+| 4 | 2 + 3 |
+| 5 | Everything, including health actions, watchdog and participant requests (default) |
+
+**Logs** (stream `agent` → `agent_decision`).
+
+- Every event carries `ts`, `device_model`, `device_tier`, `app_version`, `model_version`, `contract_version`, `setting` and `rule_pack_version`.
+- Event types: `decision`, `action`, `action_outcome`, `mode_change`, `carry_start`/`carry_end`, `bin_summary`, `forecast`, `forecast_label`, `battery`, `thermal`, `low_battery`, `shield_block`, `holdback`, `posterior_update`, `cost_update`, `learned_param`, `night_window`, `contract_check` (daily), `contract_report` (weekly), `mark`, `perf`, `help`.
+- `decision` and `battery` events are written every 15 minutes.
+
+**Consent boundary.** The agent receives stream IDs and timestamps. It sees values only for battery, screen and network, and for the on-device carry-forward change tests; those values are never logged.
+
+## 12. Help desk
+
+| Tier | What | Where |
+|---|---|---|
+| 1. Instant explanation | "Why am I seeing this?" for every agent request, in Korean or English by phone language, with a "Fix it" button that opens the right settings page | On the phone, offline |
+| 2. Assistant | Free-form setup questions answered by Gemini from approved documents only | Cloud Function `answerHelpQuestion` |
+| 3. Study team | KakaoTalk channel, with a summary copied to the clipboard | Study team |
+
+**Question flow.**
+
+1. The phone checks the question first, offline:
+   - always-a-person topics (withdrawal and data deletion, payment, health, complaints, privacy, asking for a person, prompt injection) are handed off at once
+   - so is anything over the daily limit of 10
+   - in "off" mode everything is handed off
+2. Otherwise the cleaned question (emails, numbers and links removed) is written as `pending` to `participants/{pid}/helpQuestions` with language, phone model, Android version and issue code.
+3. The Cloud Function claims the question once and repeats the checks. It retrieves matching approved documents (English words, Korean character bigrams) and asks Gemini with only those passages and fields.
+4. The function rejects answers with confidence below 0.6, empty answers, "needs a person", or answers that claim to have changed a setting. It writes `answered` or `escalated`; only the server can write answers.
+5. The app waits at most `answerTimeoutSec` (20 s), then shows the answer or the hand-off. Participants can mark an answer "This helped" or "Still need help" (the latter opens KakaoTalk).
+
+**Other behaviour.**
+
+- **"Looks stuck" offer.** If a request was ignored twice, or settings were opened and the problem remains after 2 min, help is offered once per issue per day.
+- **The assistant only talks.** It never changes settings or triggers actions.
+- **Logging.** The server logs outcomes to `assistantLogs` without text; the app logs help events to the agent log without text. Questions expire after 30 days and server logs after 90 days, through Firestore TTL policies on `expireAt`.
+- **Modes** (`studyConfig/agentsense-testbed.assistantMode`): `api` (default), `shadow` (phone-only checks, always hand-off) and `off`.
+
+## 13. Privacy and safeguards
+
+- Participant data is readable only by the study team (Firebase console / Admin SDK). Security rules let a participant's app create only its own data and read back only its own help questions.
+- Uploads require both collection consent and upload consent. Changing a consent version requires re-consent.
+- Foreground apps are pseudonymised. Help questions are scrubbed of contact details before leaving the phone. Gemini receives no identifiers, sensor values or location.
+- Diagnostics never log credentials, questions or measurement values.
+- Before participant deployment, the study protocol must cover:
+  - purpose, data categories and destinations
+  - retention, withdrawal and deletion
+  - encryption at rest (app-private storage only today)
+  - researcher access
+  - wording of agent requests and help-desk texts
+  - the Gemini paid tier (no training on study data)
+
+## 14. Known limitations
+
+| Area | Limitation |
+|---|---|
+| Power model | `rules.json` power coefficients are placeholders until calibrated from setting 0 vs 5 runs |
+| Data usage | No per-app network byte counters; data usage is estimated from uploaded batch size |
+| Session rotation | 60 s sessions create many small batches; longer sessions would reduce upload count |
+| Foreground service type | `health` is declared even when only device-context streams are selected |
+| Email verification | Not required at sign-up; a mistyped address cannot receive password resets |
+| Developer roles | Not implemented; study staff use the console or Admin SDK |
+| Google Play | Background location, battery-optimisation requests and Health Connect reads need Play declarations; the app is distributed directly to participants |
+| Approved documents | The help-desk documents are drafts until reviewed by the study team |
 
 ## References
 
-- AUTHENTICATION.md, PROJECT_CONFIGURATION.md
 - https://developer.android.com/develop/background-work/services/fgs
 - https://developer.android.com/health-and-fitness/health-connect
-- https://developer.android.com/health-and-fitness/health-services
-- https://developer.samsung.com/health/sensor/faq.html
 - https://firebase.google.com/docs/rules/rules-and-auth
+- https://ai.google.dev/gemini-api/docs

@@ -1,0 +1,16 @@
+{
+  "name": "anchor-assistant-functions",
+  "description": "ANCHOR assistant Tier 2: rule checks, document retrieval and Gemini answers for participant help questions",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "test": "node --test",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  }
+}
